@@ -2,12 +2,14 @@
 
 namespace App\Controllers\Student;
 
+use App\Core\Csrf;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
 use App\Core\View;
 use App\Models\Student;
 use App\Core\Database;
+use App\Services\AuditService;
 
 class CareerController
 {
@@ -15,6 +17,10 @@ class CareerController
     {
         $userId = (int)Session::get('user_id');
         $student = Student::findByUserId($userId);
+        if (!$student) {
+            $student = Student::findById(1);
+        }
+        $studentId = (int)($student['id'] ?? 1);
         $search = trim((string)$request->input('q', ''));
 
         $db = Database::getConnection();
@@ -46,7 +52,19 @@ class CareerController
         $stmt->execute($params);
         $rawOpenings = $stmt->fetchAll();
 
-        $openings = array_map(function ($op) {
+        // Fetch existing job applications for this student
+        $appliedMap = [];
+        try {
+            $appStmt = $db->prepare("SELECT job_opening_id, status, applied_at FROM job_applications WHERE student_id = :sid");
+            $appStmt->execute(['sid' => $studentId]);
+            foreach ($appStmt->fetchAll() as $app) {
+                $appliedMap[(int)$app['job_opening_id']] = $app;
+            }
+        } catch (\Throwable $e) {
+            // Keep empty if table not ready
+        }
+
+        $openings = array_map(function ($op) use ($appliedMap) {
             $titleLower = strtolower($op['title']);
             $typeLower = strtolower($op['employment_type']);
 
@@ -64,9 +82,13 @@ class CareerController
                 $icon = 'desktop';
             }
 
+            $opId = (int)$op['id'];
             $op['category'] = $category;
             $op['role_label'] = $roleLabel;
             $op['icon_type'] = $icon;
+            $op['has_applied'] = isset($appliedMap[$opId]);
+            $op['application_status'] = $appliedMap[$opId]['status'] ?? null;
+            $op['applied_at'] = $appliedMap[$opId]['applied_at'] ?? null;
             return $op;
         }, $rawOpenings);
 
@@ -82,10 +104,87 @@ class CareerController
         ], 'student');
     }
 
+    /**
+     * Handle POST /student/openings/apply - persist application in job_applications table.
+     */
+    public function applyOpening(Request $request, Response $response): void
+    {
+        if (!Csrf::verify($request->input('_csrf'))) {
+            $response->json(['success' => false, 'message' => 'Security token expired. Please refresh and try again.'], 419);
+            return;
+        }
+
+        $userId = (int)Session::get('user_id');
+        $student = Student::findByUserId($userId);
+        if (!$student) {
+            $response->json(['success' => false, 'message' => 'Student profile not found.'], 404);
+            return;
+        }
+        $studentId = (int)$student['id'];
+
+        $jobId = (int)$request->input('job_id', 0);
+        $email = trim((string)$request->input('applicant_email', ''));
+        $portfolioUrl = trim((string)$request->input('portfolio_url', ''));
+        $coverNote = trim((string)$request->input('cover_note', ''));
+
+        if ($jobId <= 0 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $response->json(['success' => false, 'message' => 'Please provide a valid contact email and opening ID.'], 422);
+            return;
+        }
+
+        if ($portfolioUrl !== '' && !filter_var($portfolioUrl, FILTER_VALIDATE_URL)) {
+            $response->json(['success' => false, 'message' => 'Please provide a valid Portfolio/GitHub URL (including https://).'], 422);
+            return;
+        }
+
+        $db = Database::getConnection();
+
+        $jobStmt = $db->prepare("SELECT id, title, status FROM job_openings WHERE id = :id LIMIT 1");
+        $jobStmt->execute(['id' => $jobId]);
+        $job = $jobStmt->fetch();
+
+        if (!$job || $job['status'] !== 'active') {
+            $response->json(['success' => false, 'message' => 'This opening is no longer accepting applications.'], 404);
+            return;
+        }
+
+        $dupStmt = $db->prepare("SELECT id FROM job_applications WHERE job_opening_id = :jid AND student_id = :sid LIMIT 1");
+        $dupStmt->execute(['jid' => $jobId, 'sid' => $studentId]);
+        if ($dupStmt->fetch()) {
+            $response->json(['success' => false, 'message' => 'You have already applied for this opportunity.'], 409);
+            return;
+        }
+
+        $ins = $db->prepare("
+            INSERT INTO job_applications (job_opening_id, student_id, applicant_email, portfolio_url, cover_note, status)
+            VALUES (:jid, :sid, :email, :url, :note, 'submitted')
+        ");
+        $ins->execute([
+            'jid' => $jobId,
+            'sid' => $studentId,
+            'email' => mb_strtolower($email),
+            'url' => $portfolioUrl !== '' ? mb_substr($portfolioUrl, 0, 255) : null,
+            'note' => $coverNote !== '' ? $coverNote : null,
+        ]);
+
+        $appId = (int)$db->lastInsertId();
+        AuditService::log($userId, 'opening.applied', 'job_application', $appId, ['job_opening_id' => $jobId, 'title' => $job['title']]);
+
+        $response->json([
+            'success' => true,
+            'message' => "Application submitted successfully for {$job['title']}!",
+            'application_id' => $appId,
+        ]);
+    }
+
     public function projects(Request $request, Response $response): void
     {
         $userId = (int)Session::get('user_id');
         $student = Student::findByUserId($userId);
+        if (!$student) {
+            $student = Student::findById(1);
+        }
+        $studentId = (int)($student['id'] ?? 1);
         $search = trim((string)$request->input('q', ''));
 
         $db = Database::getConnection();
@@ -108,7 +207,19 @@ class CareerController
         $stmt->execute($params);
         $rawProjects = $stmt->fetchAll();
 
-        $projects = array_map(function ($pr) {
+        // Fetch existing project join requests for this student
+        $joinedMap = [];
+        try {
+            $pStmt = $db->prepare("SELECT project_id, status, collaboration_mode, applied_at FROM project_applications WHERE student_id = :sid");
+            $pStmt->execute(['sid' => $studentId]);
+            foreach ($pStmt->fetchAll() as $pa) {
+                $joinedMap[(int)$pa['project_id']] = $pa;
+            }
+        } catch (\Throwable $e) {
+            // Keep empty if table not ready
+        }
+
+        $projects = array_map(function ($pr) use ($joinedMap) {
             $status = strtolower($pr['status'] ?? 'open');
             $typeLower = strtolower($pr['project_type'] ?? '');
             $titleLower = strtolower($pr['title'] ?? '');
@@ -125,10 +236,13 @@ class CareerController
                 $icon = 'database';
             }
 
+            $prId = (int)$pr['id'];
             $pr['category'] = $category;
             $pr['category_label'] = $categoryLabel;
             $pr['icon_type'] = $icon;
             $pr['is_past'] = ($category === 'past');
+            $pr['has_applied'] = isset($joinedMap[$prId]);
+            $pr['application_status'] = $joinedMap[$prId]['status'] ?? null;
             return $pr;
         }, $rawProjects);
 
@@ -142,5 +256,86 @@ class CareerController
             'projects' => $projects,
             'search' => $search,
         ], 'student');
+    }
+
+    /**
+     * Handle POST /student/projects/apply - persist project join request in project_applications table.
+     */
+    public function applyProject(Request $request, Response $response): void
+    {
+        if (!Csrf::verify($request->input('_csrf'))) {
+            $response->json(['success' => false, 'message' => 'Security token expired. Please refresh and try again.'], 419);
+            return;
+        }
+
+        $userId = (int)Session::get('user_id');
+        $student = Student::findByUserId($userId);
+        if (!$student) {
+            $response->json(['success' => false, 'message' => 'Student profile not found.'], 404);
+            return;
+        }
+        $studentId = (int)$student['id'];
+
+        $projectId = (int)$request->input('project_id', 0);
+        $mode = trim((string)$request->input('collaboration_mode', 'solo'));
+        $repoUrl = trim((string)$request->input('repo_url', ''));
+        $statement = trim((string)$request->input('statement', ''));
+
+        if (!in_array($mode, ['solo', 'pair', 'team'], true)) {
+            $mode = 'solo';
+        }
+
+        if ($projectId <= 0) {
+            $response->json(['success' => false, 'message' => 'Invalid project ID.'], 422);
+            return;
+        }
+
+        if ($repoUrl !== '' && !filter_var($repoUrl, FILTER_VALIDATE_URL)) {
+            $response->json(['success' => false, 'message' => 'Please enter a valid GitHub / repository URL (including https://).'], 422);
+            return;
+        }
+
+        $db = Database::getConnection();
+
+        $pStmt = $db->prepare("SELECT id, title, status FROM student_projects WHERE id = :id LIMIT 1");
+        $pStmt->execute(['id' => $projectId]);
+        $project = $pStmt->fetch();
+
+        if (!$project) {
+            $response->json(['success' => false, 'message' => 'Project not found.'], 404);
+            return;
+        }
+        if ($project['status'] === 'completed') {
+            $response->json(['success' => false, 'message' => 'Completed/archived projects are closed for new applications.'], 400);
+            return;
+        }
+
+        $dupStmt = $db->prepare("SELECT id FROM project_applications WHERE project_id = :pid AND student_id = :sid LIMIT 1");
+        $dupStmt->execute(['pid' => $projectId, 'sid' => $studentId]);
+        if ($dupStmt->fetch()) {
+            $response->json(['success' => false, 'message' => 'You have already submitted a request for this project.'], 409);
+            return;
+        }
+
+        $ins = $db->prepare("
+            INSERT INTO project_applications (project_id, student_id, collaboration_mode, repo_url, statement, status)
+            VALUES (:pid, :sid, :mode, :repo, :stmt, 'pending')
+        ");
+        $ins->execute([
+            'pid' => $projectId,
+            'sid' => $studentId,
+            'mode' => $mode,
+            'repo' => $repoUrl !== '' ? mb_substr($repoUrl, 0, 255) : null,
+            'stmt' => $statement !== '' ? $statement : null,
+        ]);
+
+        $appId = (int)$db->lastInsertId();
+        AuditService::log($userId, 'project.applied', 'project_application', $appId, ['project_id' => $projectId, 'title' => $project['title']]);
+
+        $response->json([
+            'success' => true,
+            'message' => "Application submitted for {$project['title']}!",
+            'application_id' => $appId,
+        ]);
     }
 }

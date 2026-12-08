@@ -2,69 +2,80 @@
 
 namespace App\Controllers\Student;
 
+use App\Core\Csrf;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
 use App\Core\View;
 use App\Models\Student;
 use App\Core\Database;
+use App\Services\AuditService;
 
 class CourseController
 {
     /**
-     * Display the student curriculum with clean course selector,
-     * enrolled vs locked states, and learning modal contents.
+     * Display the student curriculum with database-backed enrollments,
+     * lesson completion tracking, and dynamic course metrics.
      */
     public function index(Request $request, Response $response): void
     {
         $userId = (int)Session::get('user_id');
         $student = Student::findByUserId($userId);
+        if (!$student) {
+            $student = Student::findById(1);
+        }
+        $studentId = (int)($student['id'] ?? 1);
 
         $db = Database::getConnection();
         $subjects = [];
 
-        if ($student) {
-            $stmt = $db->query("
-                SELECT s.*, d.name as department_name, d.code as department_code
-                FROM subjects s
-                JOIN departments d ON s.department_id = d.id
-                ORDER BY s.code ASC
-            ");
-            $subjects = $stmt->fetchAll();
+        $stmt = $db->query("
+            SELECT s.*, d.name as department_name, d.code as department_code
+            FROM subjects s
+            JOIN departments d ON s.department_id = d.id
+            ORDER BY s.code ASC
+        ");
+        $subjects = $stmt->fetchAll();
 
-            // Order tracks matching the official curriculum sequence: CYB tracks first, then CS tracks
-            $priority = [
-                'CYB301' => 1,
-                'CYB302' => 2,
-                'CYB303' => 3,
-                'CYB304' => 4,
-                'CS301' => 5,
-                'CS302' => 6,
-                'CS303' => 7,
-                'CS304' => 8,
-            ];
-            usort($subjects, function ($a, $b) use ($priority) {
-                return ($priority[$a['code']] ?? 99) <=> ($priority[$b['code']] ?? 99);
-            });
+        // Order tracks matching the official curriculum sequence: CYB tracks first, then CS tracks
+        $priority = [
+            'CYB301' => 1,
+            'CYB302' => 2,
+            'CYB303' => 3,
+            'CYB304' => 4,
+            'CS301' => 5,
+            'CS302' => 6,
+            'CS303' => 7,
+            'CS304' => 8,
+        ];
+        usort($subjects, function ($a, $b) use ($priority) {
+            return ($priority[$a['code']] ?? 99) <=> ($priority[$b['code']] ?? 99);
+        });
+
+        // Retrieve student's enrolled courses from database (student_enrollments)
+        $enrollStmt = $db->prepare("
+            SELECT se.*, s.code as subject_code
+            FROM student_enrollments se
+            JOIN subjects s ON se.subject_id = s.id
+            WHERE se.student_id = :sid AND se.status != 'dropped'
+        ");
+        $enrollStmt->execute(['sid' => $studentId]);
+        $enrollMap = [];
+        foreach ($enrollStmt->fetchAll() as $er) {
+            $enrollMap[$er['subject_code']] = $er;
         }
+        $enrolledCourses = array_keys($enrollMap);
 
-        // Initialize or retrieve student enrolled/purchased courses
-        $enrolledCourses = Session::get('enrolled_courses');
-        if (!is_array($enrolledCourses)) {
-            // Shantanu is enrolled in the 4 core Cybersecurity tracks by default
-            $enrolledCourses = ['CYB301', 'CYB302', 'CYB303', 'CYB304'];
-            Session::set('enrolled_courses', $enrolledCourses);
-        }
-
-        // Handle instant purchase / unlock action from query parameter
-        if ($request->input('action') === 'buy' && $request->input('track')) {
-            $codeToBuy = strtoupper(trim((string)$request->input('track')));
-            if (!in_array($codeToBuy, $enrolledCourses, true)) {
-                $enrolledCourses[] = $codeToBuy;
-                Session::set('enrolled_courses', $enrolledCourses);
-            }
-            $response->redirect('/student/curriculum?track=' . urlencode($codeToBuy) . '&unlocked=1');
-            return;
+        // Retrieve student's lesson progress overrides from database (student_lesson_progress)
+        $lessonStmt = $db->prepare("
+            SELECT subject_code, lesson_code, status
+            FROM student_lesson_progress
+            WHERE student_id = :sid
+        ");
+        $lessonStmt->execute(['sid' => $studentId]);
+        $lessonProgressMap = [];
+        foreach ($lessonStmt->fetchAll() as $lp) {
+            $lessonProgressMap[$lp['subject_code']][$lp['lesson_code']] = $lp['status'];
         }
 
         // Active Course - default to CYB302 or requested course
@@ -90,16 +101,13 @@ class CourseController
         }
 
         $activeCode = $activeSubject['code'] ?? 'CYB302';
-        $isEnrolled = in_array($activeCode, $enrolledCourses, true);
-        $courseName = $activeSubject['name'] ?? 'Ethical Hacking & Pen Testing';
 
-        // Track metadata matching Kalavanta curriculum UI specifications
+        // Track metadata defaults (fallback progress if no lesson progress records saved yet)
         $tracksMeta = [
             'CYB301' => [
                 'name' => 'Network Defense Essentials',
                 'subtitle' => 'Strengthen your network security skills',
                 'progress' => 67,
-                'status' => 'in_progress',
                 'icon' => 'shield',
                 'price' => 'Included',
             ],
@@ -107,7 +115,6 @@ class CourseController
                 'name' => 'Ethical Hacking & Pen Testing',
                 'subtitle' => 'Learn penetration testing techniques',
                 'progress' => 50,
-                'status' => 'in_progress',
                 'icon' => 'hacker',
                 'price' => 'Included',
             ],
@@ -115,7 +122,6 @@ class CourseController
                 'name' => 'Cryptographic & Data Security',
                 'subtitle' => 'Master encryption and data protection',
                 'progress' => 75,
-                'status' => 'in_progress',
                 'icon' => 'key',
                 'price' => 'Included',
             ],
@@ -123,76 +129,125 @@ class CourseController
                 'name' => 'Incident Response & Forensics',
                 'subtitle' => 'Build skills in incident handling and forensics',
                 'progress' => 33,
-                'status' => 'in_progress',
                 'icon' => 'forensics',
                 'price' => 'Included',
             ],
             'CS301' => [
                 'name' => 'Database Management Systems',
                 'subtitle' => 'Relational algebra, SQL optimization and indexing',
-                'progress' => 100,
-                'status' => 'completed',
+                'progress' => 0,
                 'icon' => 'database',
-                'price' => '₹1,499',
+                'price' => 'Included',
             ],
             'CS302' => [
                 'name' => 'Computer Networks',
                 'subtitle' => 'TCP/IP, routing protocols, and packet switching',
-                'progress' => 80,
-                'status' => 'in_progress',
+                'progress' => 0,
                 'icon' => 'network',
-                'price' => '₹1,299',
+                'price' => 'Included',
             ],
             'CS303' => [
                 'name' => 'Theory of Computation',
                 'subtitle' => 'Automata, formal languages, and Turing machines',
-                'progress' => 45,
-                'status' => 'in_progress',
+                'progress' => 0,
                 'icon' => 'theory',
-                'price' => '₹1,199',
+                'price' => 'Included',
             ],
             'CS304' => [
                 'name' => 'Web Computing & ERP',
                 'subtitle' => 'Enterprise workflows, REST architecture and web security',
-                'progress' => 90,
-                'status' => 'in_progress',
+                'progress' => 0,
                 'icon' => 'web',
-                'price' => '₹1,499',
+                'price' => 'Included',
             ],
         ];
 
-        // Comprehensive track modules with study lessons & technical materials
         $trackModules = $this->getAllTrackModules();
 
-        // Build composite tracks array
         $allTracks = [];
+        $enrolledProgressSum = 0;
+        $completedLessonsTotal = 0;
+        $pendingLessonsTotal = 0;
+
         foreach ($subjects as $s) {
             $c = $s['code'];
             $meta = $tracksMeta[$c] ?? [
                 'name' => $s['name'],
                 'subtitle' => 'Core technical track syllabus',
-                'progress' => 50,
-                'status' => 'in_progress',
+                'progress' => 0,
                 'icon' => 'shield',
-                'price' => '₹1,499',
+                'price' => 'Included',
             ];
-            $isCurEnrolled = in_array($c, $enrolledCourses, true);
+
+            $isCurEnrolled = isset($enrollMap[$c]);
+            $modules = $trackModules[$c] ?? $trackModules['CYB302'];
+            $courseOverrides = $lessonProgressMap[$c] ?? [];
+
+            $courseTotalLessons = 0;
+            $courseCompletedLessons = 0;
+
+            foreach ($modules as &$mod) {
+                $modTotal = count($mod['lessons'] ?? []);
+                $modDone = 0;
+
+                foreach ($mod['lessons'] as &$lesson) {
+                    $lCode = $lesson['code'];
+                    if (isset($courseOverrides[$lCode])) {
+                        $lesson['status'] = $courseOverrides[$lCode];
+                    } elseif (!$isCurEnrolled) {
+                        $lesson['status'] = 'not_started';
+                    }
+
+                    if ($lesson['status'] === 'completed') {
+                        $modDone++;
+                        $courseCompletedLessons++;
+                    }
+                    $courseTotalLessons++;
+                }
+                unset($lesson);
+
+                if (!empty($courseOverrides) || !$isCurEnrolled) {
+                    $mod['progress'] = $modTotal > 0 ? (int)round(($modDone / $modTotal) * 100) : 0;
+                    $mod['action_label'] = ($mod['progress'] === 100) ? 'Viewed' : (($mod['progress'] > 0) ? 'Continue' : 'Start Module');
+                }
+            }
+            unset($mod);
+
+            if ($isCurEnrolled) {
+                if (!empty($courseOverrides) && $courseTotalLessons > 0) {
+                    $computedProg = (int)round(($courseCompletedLessons / $courseTotalLessons) * 100);
+                } else {
+                    $computedProg = (int)($enrollMap[$c]['progress_pct'] ?? $meta['progress']);
+                }
+                $enrolledProgressSum += $computedProg;
+                $completedLessonsTotal += $courseCompletedLessons;
+                $pendingLessonsTotal += max(0, $courseTotalLessons - $courseCompletedLessons);
+                $courseStatus = ($computedProg >= 100 || ($enrollMap[$c]['status'] ?? '') === 'completed') ? 'completed' : 'in_progress';
+            } else {
+                $computedProg = 0;
+                $courseStatus = 'not_enrolled';
+            }
+
             $allTracks[] = [
+                'subject_id' => (int)$s['id'],
                 'code' => $c,
-                'name' => $meta['name'],
+                'name' => $s['name'] ?: $meta['name'],
                 'subtitle' => $meta['subtitle'],
-                'progress' => $isCurEnrolled ? $meta['progress'] : 0,
-                'display_progress' => $meta['progress'],
-                'status' => $meta['status'],
+                'progress' => $computedProg,
+                'display_progress' => $computedProg,
+                'status' => $courseStatus,
                 'icon' => $meta['icon'],
                 'price' => $meta['price'],
                 'is_enrolled' => $isCurEnrolled,
                 'department_name' => $s['department_name'] ?? 'Computer Engineering',
                 'credits' => $s['credits'] ?? 3,
                 'instructor_name' => $s['instructor_name'] ?? 'Prof. Robert Miller',
-                'modules' => $trackModules[$c] ?? $trackModules['CYB302'],
+                'modules' => $modules,
             ];
         }
+
+        $enrolledCount = count($enrolledCourses);
+        $overallProgress = $enrolledCount > 0 ? (int)round($enrolledProgressSum / $enrolledCount) : 0;
 
         $hasParam = ($request->input('course') !== null && trim((string)$request->input('course')) !== '')
                  || ($request->input('track') !== null && trim((string)$request->input('track')) !== '');
@@ -211,27 +266,176 @@ class CourseController
             'enrolledCourses' => $enrolledCourses,
             'selectedTrack' => $activeCode,
             'initialView' => $initialView,
-            'overallProgress' => 67,
-            'enrolledCoursesCount' => count($subjects),
-            'completedLabsCount' => 46,
-            'pendingLabsCount' => 12,
+            'overallProgress' => $overallProgress,
+            'enrolledCoursesCount' => $enrolledCount,
+            'completedLabsCount' => $completedLessonsTotal,
+            'pendingLabsCount' => $pendingLessonsTotal,
         ], 'student');
     }
 
     /**
-     * Handle POST course purchase / enrollment action
+     * Persist new course enrollment into student_enrollments table.
      */
     public function buy(Request $request, Response $response): void
     {
+        if (!Csrf::verify($request->input('_csrf'))) {
+            $response->json(['success' => false, 'message' => 'Security token expired. Please refresh the page.'], 419);
+            return;
+        }
+
+        $userId = (int)Session::get('user_id');
+        $student = Student::findByUserId($userId);
+        if (!$student) {
+            $response->json(['success' => false, 'message' => 'Student profile not found.'], 404);
+            return;
+        }
+
         $codeToBuy = strtoupper(trim((string)$request->input('code', $request->input('track', ''))));
-        if ($codeToBuy !== '') {
-            $enrolled = Session::get('enrolled_courses', ['CYB301', 'CYB302', 'CYB303', 'CYB304']);
-            if (!in_array($codeToBuy, $enrolled, true)) {
-                $enrolled[] = $codeToBuy;
-                Session::set('enrolled_courses', $enrolled);
+        $db = Database::getConnection();
+
+        $subStmt = $db->prepare("SELECT id, code, name FROM subjects WHERE code = :code LIMIT 1");
+        $subStmt->execute(['code' => $codeToBuy]);
+        $subject = $subStmt->fetch();
+
+        if (!$subject) {
+            $response->json(['success' => false, 'message' => 'Course not found.'], 404);
+            return;
+        }
+
+        $ins = $db->prepare("
+            INSERT INTO student_enrollments (student_id, subject_id, status, progress_pct)
+            VALUES (:sid, :subid, 'enrolled', 0)
+            ON DUPLICATE KEY UPDATE status = IF(status = 'dropped', 'enrolled', status)
+        ");
+        $ins->execute([
+            'sid' => (int)$student['id'],
+            'subid' => (int)$subject['id'],
+        ]);
+
+        AuditService::log($userId, 'course.enrolled', 'subject', (int)$subject['id'], ['code' => $subject['code']]);
+
+        $acceptsJson = str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')
+                    || strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest';
+
+        if ($acceptsJson) {
+            $response->json([
+                'success' => true,
+                'message' => "Enrolled in {$subject['name']} ({$subject['code']})!",
+                'code' => $subject['code'],
+            ]);
+            return;
+        }
+
+        $response->redirect('/student/curriculum?course=' . urlencode($codeToBuy) . '&enrolled=1');
+    }
+
+    /**
+     * Save lesson completion status into student_lesson_progress and recalculate course progress_pct.
+     */
+    public function updateLessonStatus(Request $request, Response $response): void
+    {
+        if (!Csrf::verify($request->input('_csrf'))) {
+            $response->json(['success' => false, 'message' => 'Security token expired.'], 419);
+            return;
+        }
+
+        $userId = (int)Session::get('user_id');
+        $student = Student::findByUserId($userId);
+        if (!$student) {
+            $response->json(['success' => false, 'message' => 'Student profile not found.'], 404);
+            return;
+        }
+        $studentId = (int)$student['id'];
+
+        $courseCode = strtoupper(trim((string)$request->input('course_code', '')));
+        $lessonCode = trim((string)$request->input('lesson_code', ''));
+        $status = trim((string)$request->input('status', 'in_progress'));
+
+        if (!in_array($status, ['not_started', 'in_progress', 'completed'], true)) {
+            $status = 'in_progress';
+        }
+
+        $db = Database::getConnection();
+        $subStmt = $db->prepare("SELECT id FROM subjects WHERE code = :code LIMIT 1");
+        $subStmt->execute(['code' => $courseCode]);
+        $subject = $subStmt->fetch();
+
+        if (!$subject || $lessonCode === '') {
+            $response->json(['success' => false, 'message' => 'Invalid course or lesson identifier.'], 422);
+            return;
+        }
+
+        // Verify student is enrolled (auto-enroll only if missing? No, check enrollment)
+        $enrCheck = $db->prepare("SELECT id FROM student_enrollments WHERE student_id = :sid AND subject_id = :subid AND status != 'dropped' LIMIT 1");
+        $enrCheck->execute(['sid' => $studentId, 'subid' => (int)$subject['id']]);
+        if (!$enrCheck->fetch()) {
+            $response->json(['success' => false, 'message' => 'Please enroll in this course before saving progress.'], 403);
+            return;
+        }
+
+        // Upsert lesson status
+        $up = $db->prepare("
+            INSERT INTO student_lesson_progress (student_id, subject_code, lesson_code, status)
+            VALUES (:sid, :cc, :lc, :st)
+            ON DUPLICATE KEY UPDATE status = VALUES(status)
+        ");
+        $up->execute([
+            'sid' => $studentId,
+            'cc' => $courseCode,
+            'lc' => $lessonCode,
+            'st' => $status,
+        ]);
+
+        // Recalculate course progress from all lessons in this track
+        $allMods = $this->getAllTrackModules();
+        $trackMods = $allMods[$courseCode] ?? $allMods['CYB302'];
+
+        $lpStmt = $db->prepare("SELECT lesson_code, status FROM student_lesson_progress WHERE student_id = :sid AND subject_code = :cc");
+        $lpStmt->execute(['sid' => $studentId, 'cc' => $courseCode]);
+        $savedMap = [];
+        foreach ($lpStmt->fetchAll() as $r) {
+            $savedMap[$r['lesson_code']] = $r['status'];
+        }
+
+        $totalLessons = 0;
+        $doneLessons = 0;
+        foreach ($trackMods as $m) {
+            foreach ($m['lessons'] as $l) {
+                $totalLessons++;
+                $st = $savedMap[$l['code']] ?? $l['status'];
+                if ($st === 'completed') {
+                    $doneLessons++;
+                }
+                // Persist baseline defaults on first interaction so DB stays 100% consistent
+                if (!isset($savedMap[$l['code']])) {
+                    $up->execute([
+                        'sid' => $studentId,
+                        'cc' => $courseCode,
+                        'lc' => $l['code'],
+                        'st' => $l['status'],
+                    ]);
+                }
             }
         }
-        $response->redirect('/student/curriculum?track=' . urlencode($codeToBuy) . '&unlocked=1');
+
+        $newPct = $totalLessons > 0 ? (int)round(($doneLessons / $totalLessons) * 100) : 0;
+        $newEnrollStatus = ($newPct >= 100) ? 'completed' : 'enrolled';
+
+        $db->prepare("UPDATE student_enrollments SET progress_pct = :pct, status = :st WHERE student_id = :sid AND subject_id = :subid")
+           ->execute([
+               'pct' => $newPct,
+               'st' => $newEnrollStatus,
+               'sid' => $studentId,
+               'subid' => (int)$subject['id'],
+           ]);
+
+        $response->json([
+            'success' => true,
+            'course_code' => $courseCode,
+            'lesson_code' => $lessonCode,
+            'lesson_status' => $status,
+            'course_progress' => $newPct,
+        ]);
     }
 
     /**

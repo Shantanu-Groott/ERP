@@ -155,23 +155,33 @@
 
                         </div>
 
-                        <!-- Right: Apply Now Pill Button -->
+                        <!-- Right: Apply Now / Applied Pill Button -->
                         <div style="flex-shrink: 0;">
-                            <button type="button" 
-                                    class="apply-btn-pill"
-                                    id="applyBtn-<?= (int)$op['id'] ?>"
-                                    onclick="openApplyModal(<?= htmlspecialchars(json_encode([
-                                        'id' => (int)$op['id'],
-                                        'title' => $op['title'],
-                                        'company' => $op['company_name'],
-                                        'location' => $op['location'],
-                                        'type' => $op['employment_type'],
-                                        'email' => $op['application_email'] ?? '',
-                                        'deadline' => $op['deadline']
-                                    ])) ?>)">
-                                <span>Apply Now</span>
-                                <span style="font-size: 1.05rem; line-height: 1;">&rarr;</span>
-                            </button>
+                            <?php if (!empty($op['has_applied'])): ?>
+                                <button type="button" 
+                                        class="apply-btn-pill applied"
+                                        id="applyBtn-<?= (int)$op['id'] ?>"
+                                        disabled>
+                                    <span>Applied</span>
+                                    <span style="font-weight: 800;">✓</span>
+                                </button>
+                            <?php else: ?>
+                                <button type="button" 
+                                        class="apply-btn-pill"
+                                        id="applyBtn-<?= (int)$op['id'] ?>"
+                                        onclick="openApplyModal(<?= htmlspecialchars(json_encode([
+                                            'id' => (int)$op['id'],
+                                            'title' => $op['title'],
+                                            'company' => $op['company_name'],
+                                            'location' => $op['location'],
+                                            'type' => $op['employment_type'],
+                                            'email' => $op['application_email'] ?? '',
+                                            'deadline' => $op['deadline']
+                                        ])) ?>)">
+                                    <span>Apply Now</span>
+                                    <span style="font-size: 1.05rem; line-height: 1;">&rarr;</span>
+                                </button>
+                            <?php endif; ?>
                         </div>
 
                     </div>
@@ -230,17 +240,17 @@
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
                     <div>
                         <label style="display: block; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #2d4a37; margin-bottom: 6px;">Student Roll / ID</label>
-                        <input type="text" readonly value="<?= htmlspecialchars($student['admission_no'] ?? 'STU-2025-042') ?>" style="width: 100%; box-sizing: border-box; background: #f8faf8; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
+                        <input type="text" readonly value="<?= htmlspecialchars($student['roll_no'] ?? 'COMP-2026-001') ?>" style="width: 100%; box-sizing: border-box; background: #f8faf8; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
                     </div>
                     <div>
                         <label style="display: block; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #2d4a37; margin-bottom: 6px;">Contact Email</label>
-                        <input type="email" id="applicantEmail" required value="<?= htmlspecialchars(\App\Core\Session::get('user_email', 'shantanu@kalavanta.edu')) ?>" style="width: 100%; box-sizing: border-box; background: #ffffff; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
+                        <input type="email" id="applicantEmail" required value="<?= htmlspecialchars($student['email'] ?? \App\Core\Session::get('user_email', '')) ?>" style="width: 100%; box-sizing: border-box; background: #ffffff; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
                     </div>
                 </div>
 
                 <div>
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #2d4a37; margin-bottom: 6px;">Portfolio / GitHub / Resume Link</label>
-                    <input type="url" id="portfolioUrl" placeholder="https://github.com/shantanu or cloud drive link..." style="width: 100%; box-sizing: border-box; background: #ffffff; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
+                    <input type="url" id="portfolioUrl" value="<?= htmlspecialchars($student['github_url'] ?? '') ?>" placeholder="https://github.com/..." style="width: 100%; box-sizing: border-box; background: #ffffff; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
                 </div>
 
                 <div>
@@ -461,7 +471,9 @@ document.getElementById('applyModalBackdrop')?.addEventListener('click', functio
     }
 });
 
-// Submit Application
+const OPENINGS_CSRF_TOKEN = <?= json_encode(\App\Core\Csrf::token()) ?>;
+
+// Submit Application to Database
 function submitApplication(e) {
     e.preventDefault();
     if (!activeOpening) return;
@@ -470,10 +482,30 @@ function submitApplication(e) {
     btn.disabled = true;
     btn.innerHTML = 'Submitting...';
 
-    setTimeout(() => {
-        closeApplyModal();
+    const formData = new FormData();
+    formData.append('_csrf', OPENINGS_CSRF_TOKEN);
+    formData.append('job_id', activeOpening.id);
+    formData.append('applicant_email', document.getElementById('applicantEmail').value);
+    formData.append('portfolio_url', document.getElementById('portfolioUrl').value);
+    formData.append('cover_note', document.getElementById('coverNote').value);
+
+    fetch('/student/openings/apply', {
+        method: 'POST',
+        headers: { 'Accept': 'application/json' },
+        body: formData
+    })
+    .then(r => r.json())
+    .then(data => {
         btn.disabled = false;
         btn.innerHTML = '<span>Submit Application</span> <span>&rarr;</span>';
+
+        if (!data.success) {
+            alert(data.message || 'Unable to submit application.');
+            return;
+        }
+
+        closeApplyModal();
+        document.getElementById('coverNote').value = '';
 
         // Update opening row button to "Applied ✓"
         const applyBtn = document.getElementById('applyBtn-' + activeOpening.id);
@@ -483,9 +515,13 @@ function submitApplication(e) {
             applyBtn.disabled = true;
         }
 
-        // Show Toast
-        showToast('Application successfully submitted for ' + activeOpening.title + '!');
-    }, 600);
+        showToast(data.message || ('Application submitted for ' + activeOpening.title + '!'));
+    })
+    .catch(() => {
+        btn.disabled = false;
+        btn.innerHTML = '<span>Submit Application</span> <span>&rarr;</span>';
+        alert('Network error submitting application. Please try again.');
+    });
 }
 
 function showToast(msg) {

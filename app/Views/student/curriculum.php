@@ -1,11 +1,14 @@
 <?php
 /**
  * Kalavanta Edutech - Student Curriculum & Course Learning Portal
- * Clean course navigation without "tracks", with enlarged module icons (object-fit: cover; object-position: center).
+ * Clean course navigation with DB-backed enrollment & lesson completion tracking.
  */
-$enrolledList = $enrolledCourses ?? ['CYB301', 'CYB302', 'CYB303', 'CYB304'];
+$enrolledList = $enrolledCourses ?? [];
 $initialView = $initialView ?? 'courses';
 $activeCourseCode = $selectedTrack ?? 'CYB302';
+$overallProg = (int)($overallProgress ?? 0);
+$overallCirc = 219.9;
+$overallOffset = round($overallCirc * (1 - ($overallProg / 100)), 1);
 ?>
 <div class="curriculum-portal-master" style="display: flex; flex-direction: column; gap: 20px;">
 
@@ -17,24 +20,24 @@ $activeCourseCode = $selectedTrack ?? 'CYB302';
         <!-- Top Metrics Overview: Side-by-Side Cards -->
         <div class="metrics-overview-grid" style="display: grid; grid-template-columns: minmax(300px, 1fr) minmax(380px, 1.35fr); gap: 20px; align-items: stretch;">
             
-            <!-- Left Card: Circular Overall Progress (67%) -->
+            <!-- Left Card: Circular Overall Progress -->
             <div class="curriculum-stat-card" style="background: #ffffff; border: 1px solid #e5ece6; border-radius: 22px; padding: 22px 28px; box-shadow: 0 2px 10px rgba(0,0,0,0.02); display: flex; align-items: center; gap: 24px;">
                 <div style="position: relative; width: 84px; height: 84px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
                     <svg width="84" height="84" viewBox="0 0 88 88" style="transform: rotate(-90deg);">
                         <circle cx="44" cy="44" r="35" stroke="#e2ece4" stroke-width="7.5" fill="none" />
-                        <circle cx="44" cy="44" r="35" stroke="#1c4b32" stroke-width="7.5" stroke-linecap="round" fill="none"
-                                stroke-dasharray="219.9" stroke-dashoffset="72.6" style="transition: stroke-dashoffset 0.8s ease;" />
+                        <circle id="overall-prog-circle" cx="44" cy="44" r="35" stroke="#1c4b32" stroke-width="7.5" stroke-linecap="round" fill="none"
+                                stroke-dasharray="219.9" stroke-dashoffset="<?= $overallOffset ?>" style="transition: stroke-dashoffset 0.8s ease;" />
                     </svg>
                     <div style="position: absolute; text-align: center;">
-                        <span style="font-size: 1.32rem; font-weight: 800; color: #183324; line-height: 1;">67%</span>
+                        <span id="overall-prog-text" style="font-size: 1.32rem; font-weight: 800; color: #183324; line-height: 1;"><?= $overallProg ?>%</span>
                     </div>
                 </div>
 
                 <div style="flex: 1; min-width: 0;">
                     <h3 style="font-size: 1.05rem; font-weight: 700; color: #183324; margin: 0 0 2px 0;">Overall Progress</h3>
-                    <p style="font-size: 0.82rem; color: #627467; margin: 0 0 10px 0; font-weight: 500;">Across All Courses</p>
+                    <p style="font-size: 0.82rem; color: #627467; margin: 0 0 10px 0; font-weight: 500;">Across Enrolled Courses</p>
                     <div style="width: 140px; max-width: 100%; height: 6px; background: #e2ece4; border-radius: 999px; overflow: hidden;">
-                        <div style="width: 67%; height: 100%; background: #1c4b32; border-radius: 999px;"></div>
+                        <div id="overall-prog-bar" style="width: <?= $overallProg ?>%; height: 100%; background: #1c4b32; border-radius: 999px;"></div>
                     </div>
                 </div>
             </div>
@@ -42,22 +45,22 @@ $activeCourseCode = $selectedTrack ?? 'CYB302';
             <!-- Right Card: 3 Key Metrics with Vertical Dividers -->
             <div class="curriculum-stat-card" style="background: #ffffff; border: 1px solid #e5ece6; border-radius: 22px; padding: 22px 28px; box-shadow: 0 2px 10px rgba(0,0,0,0.02); display: flex; align-items: center; justify-content: space-around;">
                 <div style="display: flex; flex-direction: column; gap: 4px; padding: 0 10px;">
-                    <span style="font-size: 1.85rem; font-weight: 800; color: #183324; line-height: 1.1;">8</span>
+                    <span id="metric-enrolled-count" style="font-size: 1.85rem; font-weight: 800; color: #183324; line-height: 1.1;"><?= (int)($enrolledCoursesCount ?? 0) ?></span>
                     <span style="font-size: 0.82rem; font-weight: 500; color: #627467;">Enrolled Courses</span>
                 </div>
 
                 <div style="width: 1px; height: 44px; background: #edf2ed;"></div>
 
                 <div style="display: flex; flex-direction: column; gap: 4px; padding: 0 10px;">
-                    <span style="font-size: 1.85rem; font-weight: 800; color: #183324; line-height: 1.1;">46</span>
-                    <span style="font-size: 0.82rem; font-weight: 500; color: #627467;">Completed Labs</span>
+                    <span id="metric-completed-labs" style="font-size: 1.85rem; font-weight: 800; color: #183324; line-height: 1.1;"><?= (int)($completedLabsCount ?? 0) ?></span>
+                    <span style="font-size: 0.82rem; font-weight: 500; color: #627467;">Completed Lessons</span>
                 </div>
 
                 <div style="width: 1px; height: 44px; background: #edf2ed;"></div>
 
                 <div style="display: flex; flex-direction: column; gap: 4px; padding: 0 10px;">
-                    <span style="font-size: 1.85rem; font-weight: 800; color: #183324; line-height: 1.1;">12</span>
-                    <span style="font-size: 0.82rem; font-weight: 500; color: #627467;">Pending Labs</span>
+                    <span id="metric-pending-labs" style="font-size: 1.85rem; font-weight: 800; color: #183324; line-height: 1.1;"><?= (int)($pendingLabsCount ?? 0) ?></span>
+                    <span style="font-size: 0.82rem; font-weight: 500; color: #627467;">Pending Lessons</span>
                 </div>
             </div>
 
@@ -179,11 +182,18 @@ $activeCourseCode = $selectedTrack ?? 'CYB302';
                                 <?= $prog ?>%
                             </span>
 
-                            <!-- Action Button: Exactly 120px across Continue and View -->
-                            <button type="button" class="action-pill-btn <?= $isEnrolled ? 'btn-continue' : 'btn-view' ?>" onclick="showModulesView('<?= htmlspecialchars($code) ?>')">
-                                <span><?= $isEnrolled ? 'Continue' : 'View' ?></span>
-                                <span style="font-size: 0.95rem;">&rarr;</span>
-                            </button>
+                            <!-- Action Button: Enrolled opens modules, Unenrolled enrolls into database -->
+                            <?php if ($isEnrolled): ?>
+                                <button type="button" class="action-pill-btn btn-continue" onclick="showModulesView('<?= htmlspecialchars($code) ?>')">
+                                    <span>Continue</span>
+                                    <span style="font-size: 0.95rem;">&rarr;</span>
+                                </button>
+                            <?php else: ?>
+                                <button type="button" class="action-pill-btn btn-view" id="enroll-btn-<?= htmlspecialchars($code) ?>" onclick="enrollCourse('<?= htmlspecialchars($code) ?>', this)">
+                                    <span>Enroll Now</span>
+                                    <span style="font-size: 0.95rem;">+</span>
+                                </button>
+                            <?php endif; ?>
 
                         </div>
 
@@ -387,6 +397,7 @@ $activeCourseCode = $selectedTrack ?? 'CYB302';
 <script>
 window.__CURRICULUM_DATA__ = <?= json_encode($allTracks, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
 window.__ACTIVE_COURSE_CODE__ = <?= json_encode($activeCourseCode) ?>;
+window.__CSRF_TOKEN__ = <?= json_encode(\App\Core\Csrf::token()) ?>;
 </script>
 
 <style>
@@ -824,12 +835,125 @@ function copyLessonCommand() {
     });
 }
 
+function enrollCourse(courseCode, btn) {
+    if (!courseCode) return;
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = 'Enrolling...';
+    }
+
+    const formData = new FormData();
+    formData.append('_csrf', window.__CSRF_TOKEN__);
+    formData.append('code', courseCode);
+
+    fetch('/student/courses/buy', {
+        method: 'POST',
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: formData
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (!data.success) {
+            alert(data.message || 'Unable to enroll right now.');
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+            return;
+        }
+
+        const course = window.__CURRICULUM_DATA__.find(t => t.code === courseCode);
+        if (course) {
+            course.is_enrolled = true;
+            course.status = 'in_progress';
+        }
+
+        if (btn) {
+            btn.disabled = false;
+            btn.classList.remove('btn-view');
+            btn.classList.add('btn-continue');
+            btn.innerHTML = '<span>Continue</span> <span style="font-size: 0.95rem;">&rarr;</span>';
+            btn.onclick = () => showModulesView(courseCode);
+        }
+
+        const metricEl = document.getElementById('metric-enrolled-count');
+        if (metricEl) {
+            metricEl.textContent = String((parseInt(metricEl.textContent, 10) || 0) + 1);
+        }
+        showModulesView(courseCode);
+    })
+    .catch(() => {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+        alert('Network error while enrolling. Please try again.');
+    });
+}
+
 function toggleLessonComplete() {
     const lessons = currentModalModule.lessons || [];
     const lesson = lessons[currentModalLessonIdx];
-    if (!lesson) return;
-    lesson.status = (lesson.status === 'completed') ? 'in_progress' : 'completed';
-    renderActiveLessonContent();
+    if (!lesson || !currentModalCourse) return;
+
+    const newStatus = (lesson.status === 'completed') ? 'in_progress' : 'completed';
+    const completeBtn = document.getElementById('lm-complete-toggle-btn');
+    const completeText = document.getElementById('lm-complete-text');
+    completeBtn.disabled = true;
+    completeText.textContent = 'Saving...';
+
+    const formData = new FormData();
+    formData.append('_csrf', window.__CSRF_TOKEN__);
+    formData.append('course_code', currentModalCourse.code);
+    formData.append('lesson_code', lesson.code);
+    formData.append('status', newStatus);
+
+    fetch('/student/courses/lesson-status', {
+        method: 'POST',
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: formData
+    })
+    .then(r => r.json())
+    .then(data => {
+        completeBtn.disabled = false;
+        if (!data.success) {
+            alert(data.message || 'Could not save lesson progress.');
+            renderActiveLessonContent();
+            return;
+        }
+
+        lesson.status = newStatus;
+        // Recompute module progress locally so 2x2 grid & top bar reflect immediately
+        const modLessons = currentModalModule.lessons || [];
+        const modDone = modLessons.filter(l => l.status === 'completed').length;
+        currentModalModule.progress = modLessons.length ? Math.round((modDone / modLessons.length) * 100) : 0;
+
+        if (typeof data.course_progress === 'number') {
+            currentModalCourse.progress = data.course_progress;
+            currentModalCourse.display_progress = data.course_progress;
+            document.getElementById('mv-course-progbar').style.width = data.course_progress + '%';
+            document.getElementById('mv-course-percent').textContent = data.course_progress + '%';
+
+            // Update list row progress bar as well
+            const row = document.querySelector(`.course-row-wrapper[data-course-code="${currentModalCourse.code}"]`);
+            if (row) {
+                const bar = row.querySelector('.course-progress-bar-wrap > div');
+                const num = row.querySelector('.course-percent-num');
+                if (bar) bar.style.width = data.course_progress + '%';
+                if (num) num.textContent = data.course_progress + '%';
+            }
+        }
+
+        render2x2ModulesGrid(currentModalCourse);
+        renderModalLessonsSidebar();
+        renderActiveLessonContent();
+    })
+    .catch(() => {
+        completeBtn.disabled = false;
+        renderActiveLessonContent();
+        alert('Network error saving progress.');
+    });
 }
 
 function launchVirtualLabDemo() {

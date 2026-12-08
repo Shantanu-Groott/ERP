@@ -100,9 +100,36 @@ CREATE TABLE IF NOT EXISTS students (
   dob DATE NULL,
   guardian_name VARCHAR(120) NULL,
   guardian_phone VARCHAR(20) NULL,
+  track_enrolled VARCHAR(100) NULL DEFAULT 'Cyber Security',
+  bio TEXT NULL,
+  github_url VARCHAR(255) NULL,
+  linkedin_url VARCHAR(255) NULL,
   admitted_on DATE NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (class_id) REFERENCES classes(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS student_enrollments (
+  id INT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  student_id INT UNSIGNED NOT NULL,
+  subject_id INT UNSIGNED NOT NULL,
+  status ENUM('enrolled','completed','dropped') NOT NULL DEFAULT 'enrolled',
+  progress_pct TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  enrolled_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+  FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+  UNIQUE (student_id, subject_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS student_lesson_progress (
+  id INT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  student_id INT UNSIGNED NOT NULL,
+  subject_code VARCHAR(20) NOT NULL,
+  lesson_code VARCHAR(20) NOT NULL,
+  status ENUM('not_started','in_progress','completed') NOT NULL DEFAULT 'not_started',
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+  UNIQUE (student_id, subject_code, lesson_code)
 ) ENGINE=InnoDB;
 
 -- ---------- STUDENT ACADEMIC OPERATIONS ----------
@@ -184,6 +211,20 @@ CREATE TABLE IF NOT EXISTS job_openings (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS job_applications (
+  id INT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  job_opening_id INT UNSIGNED NOT NULL,
+  student_id INT UNSIGNED NOT NULL,
+  applicant_email VARCHAR(190) NOT NULL,
+  portfolio_url VARCHAR(255) NULL,
+  cover_note TEXT NULL,
+  status ENUM('submitted','shortlisted','rejected','withdrawn') NOT NULL DEFAULT 'submitted',
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (job_opening_id) REFERENCES job_openings(id) ON DELETE CASCADE,
+  FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+  UNIQUE (job_opening_id, student_id)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS student_projects (
   id INT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   company_name VARCHAR(120) NOT NULL,
@@ -197,6 +238,20 @@ CREATE TABLE IF NOT EXISTS student_projects (
   contact_email VARCHAR(120) NOT NULL,
   status ENUM('open','in_progress','completed') NOT NULL DEFAULT 'open',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS project_applications (
+  id INT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  project_id INT UNSIGNED NOT NULL,
+  student_id INT UNSIGNED NOT NULL,
+  collaboration_mode ENUM('solo','pair','team') NOT NULL DEFAULT 'solo',
+  repo_url VARCHAR(255) NULL,
+  statement TEXT NULL,
+  status ENUM('pending','approved','completed','rejected') NOT NULL DEFAULT 'pending',
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (project_id) REFERENCES student_projects(id) ON DELETE CASCADE,
+  FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+  UNIQUE (project_id, student_id)
 ) ENGINE=InnoDB;
 
 -- ---------- VIRTUAL SESSIONS & LIVE CLASSES ----------

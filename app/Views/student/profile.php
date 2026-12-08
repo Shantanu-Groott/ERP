@@ -12,7 +12,13 @@ $avatarLetter = strtoupper(substr((string)$fullName, 0, 1));
 ?>
 <div class="student-profile-page" style="display: flex; flex-direction: column; gap: 24px;">
 
-    <!-- Optional Success Toast -->
+    <!-- Optional Error / Success Toast -->
+    <?php if (!empty($error)): ?>
+        <div style="background: #fee2e2; border: 1px solid #fecaca; border-radius: 16px; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 14px;">
+            <span style="font-size: 0.85rem; font-weight: 600; color: #991b1b;"><?= htmlspecialchars($error) ?></span>
+            <button onclick="this.parentElement.remove()" style="background: transparent; border: none; font-size: 1.1rem; color: #991b1b; cursor: pointer;">✕</button>
+        </div>
+    <?php endif; ?>
     <?php if (!empty($_GET['updated'])): ?>
         <div style="background: #e6f4ea; border: 1px solid #a8dab5; border-radius: 16px; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 14px; box-shadow: 0 2px 8px rgba(28, 75, 50, 0.08);">
             <div style="display: flex; align-items: center; gap: 12px;">
@@ -150,6 +156,28 @@ $avatarLetter = strtoupper(substr((string)$fullName, 0, 1));
                     <span>●</span> Active • Good Standing
                 </span>
             </div>
+
+            <?php if (!empty($dob)): ?>
+            <div>
+                <span style="font-size: 0.78rem; font-weight: 500; color: #718576; display: block; margin-bottom: 3px;">
+                    Date of Birth
+                </span>
+                <span style="font-size: 0.96rem; font-weight: 700; color: #183324;">
+                    <?= htmlspecialchars(date('M d, Y', strtotime($dob))) ?>
+                </span>
+            </div>
+            <?php endif; ?>
+
+            <?php if (!empty($guardianName)): ?>
+            <div>
+                <span style="font-size: 0.78rem; font-weight: 500; color: #718576; display: block; margin-bottom: 3px;">
+                    Guardian
+                </span>
+                <span style="font-size: 0.96rem; font-weight: 700; color: #183324;">
+                    <?= htmlspecialchars($guardianName) ?><?= !empty($guardianPhone) ? ' (' . htmlspecialchars($guardianPhone) . ')' : '' ?>
+                </span>
+            </div>
+            <?php endif; ?>
 
         </div>
 
@@ -495,34 +523,68 @@ $avatarLetter = strtoupper(substr((string)$fullName, 0, 1));
             </button>
         </div>
 
-        <form action="/student/profile/update" method="POST" style="padding: 24px; display: flex; flex-direction: column; gap: 16px; margin: 0;">
+        <form action="/student/profile/update" method="POST" style="padding: 24px; display: flex; flex-direction: column; gap: 14px; margin: 0; max-height: 75vh; overflow-y: auto;">
             <?= \App\Core\Csrf::field() ?>
 
-            <!-- Full Name -->
-            <div>
-                <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
-                    Full Name
-                </label>
-                <input type="text" name="full_name" value="<?= htmlspecialchars($fullName) ?>" required
-                       style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.88rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+            <!-- Full Name & Email -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div>
+                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
+                        Full Name
+                    </label>
+                    <input type="text" name="full_name" value="<?= htmlspecialchars($fullName) ?>" required
+                           style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.88rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
+                        Email Address
+                    </label>
+                    <input type="email" name="email" value="<?= htmlspecialchars($email) ?>" required
+                           style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.88rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+                </div>
             </div>
 
-            <!-- Email Address -->
-            <div>
-                <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
-                    Email Address
-                </label>
-                <input type="email" name="email" value="<?= htmlspecialchars($email) ?>" required
-                       style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.88rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+            <!-- Phone Number & Track -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div>
+                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
+                        Phone Number
+                    </label>
+                    <input type="text" name="phone" value="<?= htmlspecialchars((string)$phone) ?>"
+                           style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.88rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
+                        Track Enrolled
+                    </label>
+                    <input type="text" name="track_enrolled" value="<?= htmlspecialchars((string)$trackEnrolled) ?>"
+                           style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.88rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+                </div>
             </div>
 
-            <!-- Phone Number -->
-            <div>
-                <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
-                    Phone Number
-                </label>
-                <input type="text" name="phone" value="<?= htmlspecialchars($phone) ?>"
-                       style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.88rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+            <!-- Date of Birth, Guardian Name & Guardian Phone -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+                <div>
+                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
+                        Date of Birth
+                    </label>
+                    <input type="date" name="dob" value="<?= htmlspecialchars((string)$dob) ?>"
+                           style="width: 100%; padding: 10px 10px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.82rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
+                        Guardian Name
+                    </label>
+                    <input type="text" name="guardian_name" value="<?= htmlspecialchars((string)$guardianName) ?>"
+                           style="width: 100%; padding: 10px 12px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.84rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
+                        Guardian Phone
+                    </label>
+                    <input type="text" name="guardian_phone" value="<?= htmlspecialchars((string)$guardianPhone) ?>"
+                           style="width: 100%; padding: 10px 12px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.84rem; font-family: inherit; color: #183324; box-sizing: border-box;">
+                </div>
             </div>
 
             <!-- Bio Statement -->
@@ -530,7 +592,7 @@ $avatarLetter = strtoupper(substr((string)$fullName, 0, 1));
                 <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
                     Personal Bio / Learning Goals
                 </label>
-                <textarea name="bio" rows="3" style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.84rem; font-family: inherit; color: #183324; box-sizing: border-box; resize: vertical; line-height: 1.4;"><?= htmlspecialchars($bio) ?></textarea>
+                <textarea name="bio" rows="3" style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.84rem; font-family: inherit; color: #183324; box-sizing: border-box; resize: vertical; line-height: 1.4;"><?= htmlspecialchars((string)$bio) ?></textarea>
             </div>
 
             <!-- GitHub & LinkedIn Links -->
@@ -539,14 +601,14 @@ $avatarLetter = strtoupper(substr((string)$fullName, 0, 1));
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
                         GitHub Profile
                     </label>
-                    <input type="url" name="github_url" value="<?= htmlspecialchars($githubUrl) ?>" placeholder="https://github.com/..."
+                    <input type="url" name="github_url" value="<?= htmlspecialchars((string)$githubUrl) ?>" placeholder="https://github.com/..."
                            style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.84rem; font-family: inherit; color: #183324; box-sizing: border-box;">
                 </div>
                 <div>
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #3b5343; margin-bottom: 5px;">
                         LinkedIn Profile
                     </label>
-                    <input type="url" name="linkedin_url" value="<?= htmlspecialchars($linkedinUrl) ?>" placeholder="https://linkedin.com/in/..."
+                    <input type="url" name="linkedin_url" value="<?= htmlspecialchars((string)$linkedinUrl) ?>" placeholder="https://linkedin.com/in/..."
                            style="width: 100%; padding: 10px 14px; border: 1px solid #d4e2d6; border-radius: 10px; font-size: 0.84rem; font-family: inherit; color: #183324; box-sizing: border-box;">
                 </div>
             </div>

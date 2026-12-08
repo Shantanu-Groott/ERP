@@ -494,6 +494,15 @@
                                 <span>Exam Grades</span>
                             </a>
                         </li>
+                        <li class="sidebar-nav-item <?= strpos($currentUri, '/student/fees') !== false ? 'active' : '' ?>">
+                            <a href="/student/fees">
+                                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <rect x="2" y="5" width="20" height="14" rx="2" stroke-linecap="round" stroke-linejoin="round" />
+                                    <line x1="2" y1="10" x2="22" y2="10" stroke-linecap="round" stroke-linejoin="round" />
+                                </svg>
+                                <span>Fees</span>
+                            </a>
+                        </li>
                         <li class="sidebar-nav-item <?= strpos($currentUri, '/student/notices') !== false ? 'active' : '' ?>">
                             <a href="/student/notices">
                                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -91,6 +91,28 @@ class Student
         return (int)$db->lastInsertId();
     }
 
+    public static function updateProfile(int $studentId, array $data): bool
+    {
+        $allowed = ['track_enrolled', 'bio', 'github_url', 'linkedin_url', 'dob', 'guardian_name', 'guardian_phone'];
+        $sets = [];
+        $params = ['id' => $studentId];
+
+        foreach ($allowed as $col) {
+            if (array_key_exists($col, $data)) {
+                $sets[] = "{$col} = :{$col}";
+                $params[$col] = $data[$col];
+            }
+        }
+
+        if (empty($sets)) {
+            return true;
+        }
+
+        $db = Database::getConnection();
+        $sql = "UPDATE students SET " . implode(', ', $sets) . " WHERE id = :id";
+        return $db->prepare($sql)->execute($params);
+    }
+
     public static function count(): int
     {
         try {

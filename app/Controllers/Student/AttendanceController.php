@@ -31,6 +31,17 @@ class AttendanceController
             }
         }
 
+        $calendarYear = (int)date('Y');
+        try {
+            $db = \App\Core\Database::getConnection();
+            $ay = $db->query("SELECT label FROM academic_years WHERE is_current = 1 LIMIT 1")->fetchColumn();
+            if ($ay && preg_match('/^(\d{4})/', (string)$ay, $m)) {
+                $calendarYear = (int)$m[1];
+            }
+        } catch (\Throwable $e) {
+            // Keep current year
+        }
+
         View::render('student.attendance', [
             'title' => 'Attendance - Kalavanta Edutech',
             'headerTitle' => 'Attendance',
@@ -42,6 +53,7 @@ class AttendanceController
             'allRecords' => $allRecords ?? [],
             'stats' => $stats,
             'filter' => $filter,
+            'calendarYear' => $calendarYear,
         ], 'student');
     }
 }

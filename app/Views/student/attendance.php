@@ -12,12 +12,12 @@
  *  4. Interactive Session Archive Details Modal
  */
 
-$pct = (float)($stats['percentage'] ?? 83.3);
-$presentCount = (int)($stats['present'] ?? 10);
+$pct = (float)($stats['percentage'] ?? 0);
+$presentCount = (int)($stats['present'] ?? 0);
 $absentCount = (int)($stats['absent'] ?? 0);
-$lateCount = (int)($stats['late'] ?? 1);
-$excusedCount = (int)($stats['excused'] ?? 1);
-$lateExcusedDisplay = 1; // Matches mockup "1 Days"
+$lateCount = (int)($stats['late'] ?? 0);
+$excusedCount = (int)($stats['excused'] ?? 0);
+$lateExcusedDisplay = (int)($stats['late_excused'] ?? ($lateCount + $excusedCount));
 $totalCount = (int)($stats['total'] ?? count($records));
 $currentFilter = $filter ?? 'all';
 
@@ -54,7 +54,7 @@ if ($pct >= 75.0) {
 // =========================================================
 // Dynamic GitHub-style Calendar Generation (365 / 366 Boxes)
 // =========================================================
-$calendarYear = 2026;
+$calendarYear = (int)($calendarYear ?? date('Y'));
 $isLeap = (date('L', strtotime("$calendarYear-01-01")) == 1);
 $daysInYear = $isLeap ? 366 : 365;
 
@@ -65,7 +65,25 @@ $yearEnd = new DateTime("$calendarYear-12-31");
 $dbAttendanceByDate = [];
 foreach (($allRecords ?? $records ?? []) as $r) {
     if (!empty($r['date'])) {
-        $dbAttendanceByDate[$r['date']] = $r;
+        $d = $r['date'];
+        $courseLabel = trim(($r['subject_code'] ?? '') . ' ' . ($r['subject_name'] ?? ''));
+        if (!isset($dbAttendanceByDate[$d])) {
+            $dbAttendanceByDate[$d] = [
+                'status' => strtolower($r['status'] ?? 'present'),
+                'courses' => $courseLabel ? [$courseLabel] : [],
+            ];
+        } else {
+            if ($courseLabel) {
+                $dbAttendanceByDate[$d]['courses'][] = $courseLabel;
+            }
+            // Priority if multiple records on the same day: absent > late > excused > present
+            $priority = ['absent' => 4, 'late' => 3, 'excused' => 2, 'present' => 1];
+            $newSt = strtolower($r['status'] ?? 'present');
+            $curSt = $dbAttendanceByDate[$d]['status'];
+            if (($priority[$newSt] ?? 0) > ($priority[$curSt] ?? 0)) {
+                $dbAttendanceByDate[$d]['status'] = $newSt;
+            }
+        }
     }
 }
 
@@ -111,29 +129,14 @@ while ($curDate <= $yearEnd || $curDate->format('Y') == $calendarYear) {
                 $lastMonth = $mName;
             }
 
-            // Determine attendance status for this date
+            // Determine attendance status for this date solely from DB records
             $status = 'none';
             $courseInfo = '';
 
             if (isset($dbAttendanceByDate[$dateStr])) {
                 $dbRec = $dbAttendanceByDate[$dateStr];
-                $status = strtolower($dbRec['status'] ?? 'present');
-                $courseInfo = ($dbRec['subject_code'] ?? '') . ' ' . ($dbRec['subject_name'] ?? '');
-            } elseif ($curDate <= new DateTime('2026-11-18')) {
-                // Historical semester classes (Sep - Oct)
-                $monthNum = (int)$curDate->format('n');
-                $dayOfMonth = (int)$curDate->format('j');
-                if ($monthNum >= 9 && $monthNum <= 10 && $dayOfWeek < 5) {
-                    // Seed realistic historical lab patterns on weekdays
-                    $seed = ($dayOfMonth * 19 + $dayOfWeek * 7) % 100;
-                    if ($seed > 65) {
-                        $status = 'present';
-                        $courseInfo = 'Academic Practical Lab Session';
-                    } elseif ($seed > 55) {
-                        $status = 'late';
-                        $courseInfo = 'Lab Session (Late Arrival)';
-                    }
-                }
+                $status = $dbRec['status'];
+                $courseInfo = implode(', ', array_unique($dbRec['courses']));
             }
 
             $weekDays[] = [

@@ -8,6 +8,7 @@ use App\Controllers\Student\CourseController as StudentCourse;
 use App\Controllers\Student\NoticeController as StudentNotice;
 use App\Controllers\Student\CertificateController as StudentCertificate;
 use App\Controllers\Student\CareerController as StudentCareer;
+use App\Controllers\Student\FeeController as StudentFee;
 use App\Controllers\Student\LiveClassController as StudentLiveClass;
 use App\Controllers\Student\ProfileController as StudentProfile;
 
@@ -64,6 +65,18 @@ $router->post('/student/courses/buy', [StudentCourse::class, 'buy'], [
     AuthMiddleware::class
 ]);
 
+$router->post('/student/courses/lesson-status', [StudentCourse::class, 'updateLessonStatus'], [
+    AuthMiddleware::class
+]);
+
+$router->get('/student/fees', [StudentFee::class, 'index'], [
+    AuthMiddleware::class
+]);
+
+$router->post('/student/fees/pay', [StudentFee::class, 'pay'], [
+    AuthMiddleware::class
+]);
+
 $router->get('/student/notices', [StudentNotice::class, 'index'], [
     AuthMiddleware::class
 ]);
@@ -76,7 +89,15 @@ $router->get('/student/openings', [StudentCareer::class, 'openings'], [
     AuthMiddleware::class
 ]);
 
+$router->post('/student/openings/apply', [StudentCareer::class, 'applyOpening'], [
+    AuthMiddleware::class
+]);
+
 $router->get('/student/projects', [StudentCareer::class, 'projects'], [
+    AuthMiddleware::class
+]);
+
+$router->post('/student/projects/apply', [StudentCareer::class, 'applyProject'], [
     AuthMiddleware::class
 ]);
 

@@ -171,6 +171,14 @@
                                     <span>Archived</span>
                                     <span style="font-weight: 800;">✓</span>
                                 </button>
+                            <?php elseif (!empty($pr['has_applied'])): ?>
+                                <button type="button" 
+                                        class="project-btn-pill applied"
+                                        id="projectBtn-<?= (int)$pr['id'] ?>"
+                                        disabled>
+                                    <span>Applied</span>
+                                    <span style="font-weight: 800;">✓</span>
+                                </button>
                             <?php else: ?>
                                 <button type="button" 
                                         class="project-btn-pill"
@@ -186,7 +194,7 @@
                                             'email' => $pr['contact_email'] ?? '',
                                             'is_past' => false
                                         ])) ?>)">
-                                    <span>View Project</span>
+                                    <span>Join Project</span>
                                     <span style="font-size: 1.05rem; line-height: 1;">&rarr;</span>
                                 </button>
                             <?php endif; ?>
@@ -247,7 +255,7 @@
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
                     <div>
                         <label style="display: block; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #2d4a37; margin-bottom: 6px;">Student Roll / ID</label>
-                        <input type="text" readonly value="<?= htmlspecialchars($student['admission_no'] ?? 'STU-2025-042') ?>" style="width: 100%; box-sizing: border-box; background: #f8faf8; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
+                        <input type="text" readonly value="<?= htmlspecialchars($student['roll_no'] ?? 'COMP-2026-001') ?>" style="width: 100%; box-sizing: border-box; background: #f8faf8; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
                     </div>
                     <div>
                         <label style="display: block; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #2d4a37; margin-bottom: 6px;">Collaboration Mode</label>
@@ -261,7 +269,7 @@
 
                 <div>
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #2d4a37; margin-bottom: 6px;">GitHub Profile / Project Repo</label>
-                    <input type="url" id="projectRepoUrl" placeholder="https://github.com/shantanu/..." style="width: 100%; box-sizing: border-box; background: #ffffff; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
+                    <input type="url" id="projectRepoUrl" value="<?= htmlspecialchars($student['github_url'] ?? '') ?>" placeholder="https://github.com/..." style="width: 100%; box-sizing: border-box; background: #ffffff; border: 1px solid #dbe5db; border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #183324; outline: none;">
                 </div>
 
                 <div>
@@ -489,7 +497,9 @@ document.getElementById('projectModalBackdrop')?.addEventListener('click', funct
     }
 });
 
-// Submit Application
+const PROJECTS_CSRF_TOKEN = <?= json_encode(\App\Core\Csrf::token()) ?>;
+
+// Submit Join Request to Database
 function submitProjectApplication(e) {
     e.preventDefault();
     if (!activeProject) return;
@@ -498,12 +508,32 @@ function submitProjectApplication(e) {
     btn.disabled = true;
     btn.innerHTML = 'Submitting...';
 
-    setTimeout(() => {
-        closeProjectModal();
+    const formData = new FormData();
+    formData.append('_csrf', PROJECTS_CSRF_TOKEN);
+    formData.append('project_id', activeProject.id);
+    formData.append('collaboration_mode', document.getElementById('projectTeamMode').value);
+    formData.append('repo_url', document.getElementById('projectRepoUrl').value);
+    formData.append('statement', document.getElementById('projectNote').value);
+
+    fetch('/student/projects/apply', {
+        method: 'POST',
+        headers: { 'Accept': 'application/json' },
+        body: formData
+    })
+    .then(r => r.json())
+    .then(data => {
         btn.disabled = false;
         btn.innerHTML = '<span>Submit Application</span> <span>&rarr;</span>';
 
-        // Update opening row button to "Applied ✓"
+        if (!data.success) {
+            alert(data.message || 'Unable to submit project request.');
+            return;
+        }
+
+        closeProjectModal();
+        document.getElementById('projectNote').value = '';
+
+        // Update project row button to "Applied ✓"
         const applyBtn = document.getElementById('projectBtn-' + activeProject.id);
         if (applyBtn) {
             applyBtn.classList.add('applied');
@@ -511,9 +541,13 @@ function submitProjectApplication(e) {
             applyBtn.disabled = true;
         }
 
-        // Show Toast
-        showProjectToast('Application submitted for ' + activeProject.title + '!');
-    }, 600);
+        showProjectToast(data.message || ('Application submitted for ' + activeProject.title + '!'));
+    })
+    .catch(() => {
+        btn.disabled = false;
+        btn.innerHTML = '<span>Submit Application</span> <span>&rarr;</span>';
+        alert('Network error submitting request. Please try again.');
+    });
 }
 
 function showProjectToast(msg) {
