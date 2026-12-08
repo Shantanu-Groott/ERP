@@ -58,6 +58,22 @@ $localConfig = [
 ];
 // [END LOCAL INTEGRATION BLOCK]
 
+// ----------------------------------------------------
+// 3. CONTENT DATABASE CONFIGURATION (Shared Curriculum / CMS)
+// ----------------------------------------------------
+$contentConfig = [
+    'driver'    => getenv('EDULMS_CONTENT_DB_DRIVER') ?: 'mysql',
+    'host'      => getenv('EDULMS_CONTENT_DB_HOST') ?: (getenv('DB_LOCAL_HOST') ?: '127.0.0.1'),
+    'port'      => getenv('EDULMS_CONTENT_DB_PORT') ?: (getenv('DB_LOCAL_PORT') ?: '3306'),
+    'database'  => getenv('EDULMS_CONTENT_DB_NAME') ?: 'groott_o1_content',
+    'username'  => getenv('EDULMS_CONTENT_DB_USER') ?: (getenv('DB_LOCAL_USER') ?: 'root'),
+    'password'  => getenv('EDULMS_CONTENT_DB_PASS') !== false && getenv('EDULMS_CONTENT_DB_PASS') !== ''
+                    ? getenv('EDULMS_CONTENT_DB_PASS')
+                    : (getenv('DB_LOCAL_PASS') !== false ? getenv('DB_LOCAL_PASS') : '1235'),
+    'charset'   => 'utf8mb4',
+    'collation' => 'utf8mb4_unicode_ci',
+];
+
 // Select active configuration based on target (falls back safely to remote if local is deleted)
 $active = ($target === 'local' && isset($localConfig)) ? $localConfig : $remoteConfig;
 $activeTarget = ($target === 'local' && isset($localConfig)) ? 'local' : 'remote';
@@ -86,9 +102,10 @@ return [
         \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
         \PDO::ATTR_EMULATE_PREPARES => false,
     ],
-    // Both connection profiles available
+    // All connection profiles available
     'connections' => [
-        'remote' => $remoteConfig,
-        'local'  => $localConfig ?? $remoteConfig,
+        'remote'  => $remoteConfig,
+        'local'   => $localConfig ?? $remoteConfig,
+        'content' => $contentConfig,
     ],
 ];

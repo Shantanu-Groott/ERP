@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS student_lesson_progress (
   id INT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
   student_id INT UNSIGNED NOT NULL,
   subject_code VARCHAR(20) NOT NULL,
-  lesson_code VARCHAR(20) NOT NULL,
+  lesson_code VARCHAR(80) NOT NULL,
   status ENUM('not_started','in_progress','completed') NOT NULL DEFAULT 'not_started',
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,

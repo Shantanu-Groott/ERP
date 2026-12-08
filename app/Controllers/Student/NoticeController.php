@@ -6,6 +6,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
 use App\Core\View;
+use App\Models\ContentCatalog;
 use App\Models\Student;
 use App\Core\Database;
 
@@ -21,7 +22,7 @@ class NoticeController
 
         $db = Database::getConnection();
         
-        // Fetch announcements for audience 'all' or 'students'
+        // Fetch announcements from student DB and merge portal_notices from content DB
         $stmt = $db->query("
             SELECT a.*, u.full_name as author_name
             FROM announcements a
@@ -29,14 +30,27 @@ class NoticeController
             WHERE a.audience IN ('all', 'students')
             ORDER BY a.created_at DESC
         ");
-        $rawNotices = $stmt->fetchAll();
+        $rawNotices = array_merge(ContentCatalog::getPortalNotices(), $stmt->fetchAll());
+        usort($rawNotices, function ($a, $b) {
+            return strtotime((string)($b['created_at'] ?? '')) <=> strtotime((string)($a['created_at'] ?? ''));
+        });
 
         $notices = [];
         foreach ($rawNotices as $n) {
             $titleLower = strtolower($n['title']);
             
-            // Clean simple categorization
-            if (strpos($titleLower, 'exam') !== false || strpos($titleLower, 'hall ticket') !== false || strpos($titleLower, 'assessment') !== false) {
+            // Clean simple categorization (honoring CMS override if supplied)
+            if (!empty($n['category_override'])) {
+                $catMap = [
+                    'exam' => ['Examination', '#eaf5ee', '#1c4b32'],
+                    'event' => ['Event & Career', '#f3e8ff', '#6b21a8'],
+                    'system' => ['System', '#fef3c7', '#92400e'],
+                ];
+                $cKey = strtolower((string)$n['category_override']);
+                $category = isset($catMap[$cKey]) ? $cKey : 'academic';
+                [$categoryLabel, $badgeBg, $badgeColor] = $catMap[$category] ?? ['Academic', '#e0f2fe', '#0369a1'];
+                $isUrgent = !empty($n['is_urgent_override']);
+            } elseif (strpos($titleLower, 'exam') !== false || strpos($titleLower, 'hall ticket') !== false || strpos($titleLower, 'assessment') !== false) {
                 $category = 'exam';
                 $categoryLabel = 'Examination';
                 $badgeBg = '#eaf5ee';

@@ -6,6 +6,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
 use App\Core\View;
+use App\Models\ContentCatalog;
 use App\Models\Student;
 use App\Models\Attendance;
 use App\Models\Mark;
@@ -46,7 +47,11 @@ class DashboardController
                 ORDER BY a.created_at DESC
                 LIMIT 4
             ");
-            $notices = $stmtNotices->fetchAll();
+            $notices = array_slice(
+                array_merge(ContentCatalog::getPortalNotices(), $stmtNotices->fetchAll()),
+                0,
+                4
+            );
         } catch (\Throwable $e) {
             $notices = [];
         }

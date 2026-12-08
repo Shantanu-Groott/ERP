@@ -7,6 +7,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
 use App\Core\View;
+use App\Models\ContentCatalog;
 use App\Models\Student;
 use App\Core\Database;
 use App\Services\AuditService;
@@ -24,6 +25,9 @@ class CareerController
         $search = trim((string)$request->input('q', ''));
 
         $db = Database::getConnection();
+
+        // Sync any shared openings published in groott_o1_content.career_openings
+        ContentCatalog::syncCareerOpenings($db);
 
         $sql = "
             SELECT * FROM job_openings 
@@ -188,6 +192,9 @@ class CareerController
         $search = trim((string)$request->input('q', ''));
 
         $db = Database::getConnection();
+
+        // Sync any shared industry projects published in groott_o1_content.company_projects
+        ContentCatalog::syncCompanyProjects($db);
 
         $sql = "SELECT * FROM student_projects WHERE 1=1";
         $params = [];

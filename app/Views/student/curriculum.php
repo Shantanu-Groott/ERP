@@ -603,11 +603,13 @@ function render2x2ModulesGrid(course) {
             </div>
         `;
 
-        // Body: Left Illustration Box (Enlarged to 135x135 with object-fit: cover; object-position: center;) + Right Lessons Checklist
+        // Body: Left Illustration Box (135x135) + Right Lessons Checklist (show up to 4 preview rows so 40+ lesson modules stay balanced)
         let lessonsHtml = '';
-        lessons.forEach(l => {
+        const previewLessons = lessons.slice(0, 4);
+        previewLessons.forEach(l => {
             const isCompleted = (l.status === 'completed');
             const isInProgress = (l.status === 'in_progress');
+            const codeBadge = l.display_code || l.code;
 
             // Left icon
             let iconHtml = '';
@@ -634,7 +636,7 @@ function render2x2ModulesGrid(course) {
                     <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
                         ${iconHtml}
                         <span style="font-size: 0.82rem; font-weight: 500; color: #223c2a; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                            ${escapeHtml(l.code)} ${escapeHtml(l.title)}
+                            ${escapeHtml(codeBadge)} ${escapeHtml(l.title)}
                         </span>
                     </div>
                     <div style="flex-shrink: 0;">
@@ -643,6 +645,14 @@ function render2x2ModulesGrid(course) {
                 </div>
             `;
         });
+
+        if (lessons.length > 4) {
+            lessonsHtml += `
+                <div style="font-size: 0.75rem; font-weight: 700; color: #2d6a4f; margin-top: 2px;">
+                    +${lessons.length - 4} more sessions (${lessons.length} total in module)
+                </div>
+            `;
+        }
 
         // Enlarged icon container (135px x 135px) with object-fit: cover; object-position: center;
         let bodyHtml = `
@@ -759,13 +769,15 @@ function renderModalLessonsSidebar() {
         item.style.border = isCurrent ? '1px solid #1c4b32' : '1px solid #e5ece6';
         item.style.boxShadow = isCurrent ? '0 2px 6px rgba(28,75,50,0.2)' : 'none';
 
+        const codeBadge = l.display_code || l.code;
+        const statusTick = l.status === 'completed' ? ' ✓' : '';
         item.innerHTML = `
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-                <span style="font-size: 0.7rem; font-weight: 800; ${isCurrent ? 'color: #a8d5b5;' : 'color: #5a7061;'}">${l.code}</span>
-                <span style="font-size: 0.68rem; ${isCurrent ? 'color: #c4decb;' : 'color: #7a8d80;'}">${l.duration}</span>
+                <span style="font-size: 0.7rem; font-weight: 800; ${isCurrent ? 'color: #a8d5b5;' : 'color: #5a7061;'}">${escapeHtml(codeBadge)}${statusTick}</span>
+                <span style="font-size: 0.68rem; ${isCurrent ? 'color: #c4decb;' : 'color: #7a8d80;'}">${escapeHtml(l.duration)}</span>
             </div>
             <div style="font-size: 0.8rem; font-weight: 600; margin-top: 3px; line-height: 1.25; ${isCurrent ? 'color: #ffffff;' : 'color: #183324;'}">
-                ${l.title}
+                ${escapeHtml(l.title)}
             </div>
         `;
         item.onclick = () => {
@@ -782,7 +794,7 @@ function renderActiveLessonContent() {
     const lesson = lessons[currentModalLessonIdx];
     if (!lesson) return;
 
-    document.getElementById('lm-active-lesson-code').textContent = 'Lesson ' + lesson.code;
+    document.getElementById('lm-active-lesson-code').textContent = 'Lesson ' + (lesson.display_code || lesson.code);
     document.getElementById('lm-active-lesson-title').textContent = lesson.title;
     document.getElementById('lm-active-lesson-duration').textContent = lesson.duration;
     document.getElementById('lm-active-lesson-summary').textContent = lesson.summary;

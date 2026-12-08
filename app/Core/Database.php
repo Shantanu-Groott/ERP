@@ -82,6 +82,20 @@ class Database
     }
 
     /**
+     * Get optional shared Content PDO connection (`groott_o1_content`).
+     * Returns null instead of throwing if remote credentials are not yet configured.
+     */
+    public static function getContentConnection(): ?PDO
+    {
+        try {
+            return self::getConnection('content');
+        } catch (\Throwable $e) {
+            error_log("Content DB unavailable: " . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Get current active target name ('local' or 'remote')
      */
     public static function getActiveTarget(): string

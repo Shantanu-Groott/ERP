@@ -7,6 +7,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
 use App\Core\View;
+use App\Models\ContentCatalog;
 use App\Models\Student;
 use App\Core\Database;
 use App\Services\AuditService;
@@ -29,6 +30,10 @@ class CourseController
         $db = Database::getConnection();
         $subjects = [];
 
+        // Pull published CMS curricula from groott_o1_content and sync into subjects cleanly
+        $cmsCurricula = ContentCatalog::getCurriculaByCode();
+        ContentCatalog::syncCurriculaToSubjects($db, $cmsCurricula, $studentId);
+
         $stmt = $db->query("
             SELECT s.*, d.name as department_name, d.code as department_code
             FROM subjects s
@@ -37,8 +42,9 @@ class CourseController
         ");
         $subjects = $stmt->fetchAll();
 
-        // Order tracks matching the official curriculum sequence: CYB tracks first, then CS tracks
+        // Order tracks: Featured CMS tracks first (e.g. CYB-401), then CYB301-304, then CS301-304
         $priority = [
+            'CYB-401' => 0,
             'CYB301' => 1,
             'CYB302' => 2,
             'CYB303' => 3,
@@ -171,16 +177,18 @@ class CourseController
 
         foreach ($subjects as $s) {
             $c = $s['code'];
+            $cmsItem = $cmsCurricula[$c] ?? null;
+
             $meta = $tracksMeta[$c] ?? [
-                'name' => $s['name'],
-                'subtitle' => 'Core technical track syllabus',
+                'name' => $cmsItem['title'] ?? $s['name'],
+                'subtitle' => $cmsItem ? mb_strimwidth((string)$cmsItem['description'], 0, 95, '...') : 'Core technical track syllabus',
                 'progress' => 0,
                 'icon' => 'shield',
                 'price' => 'Included',
             ];
 
             $isCurEnrolled = isset($enrollMap[$c]);
-            $modules = $trackModules[$c] ?? $trackModules['CYB302'];
+            $modules = $cmsItem ? $this->buildCmsModules($cmsItem) : ($trackModules[$c] ?? $trackModules['CYB302']);
             $courseOverrides = $lessonProgressMap[$c] ?? [];
 
             $courseTotalLessons = 0;
@@ -194,7 +202,7 @@ class CourseController
                     $lCode = $lesson['code'];
                     if (isset($courseOverrides[$lCode])) {
                         $lesson['status'] = $courseOverrides[$lCode];
-                    } elseif (!$isCurEnrolled) {
+                    } elseif ($cmsItem || !$isCurEnrolled) {
                         $lesson['status'] = 'not_started';
                     }
 
@@ -206,7 +214,7 @@ class CourseController
                 }
                 unset($lesson);
 
-                if (!empty($courseOverrides) || !$isCurEnrolled) {
+                if (!empty($courseOverrides) || $cmsItem || !$isCurEnrolled) {
                     $mod['progress'] = $modTotal > 0 ? (int)round(($modDone / $modTotal) * 100) : 0;
                     $mod['action_label'] = ($mod['progress'] === 100) ? 'Viewed' : (($mod['progress'] > 0) ? 'Continue' : 'Start Module');
                 }
@@ -216,6 +224,8 @@ class CourseController
             if ($isCurEnrolled) {
                 if (!empty($courseOverrides) && $courseTotalLessons > 0) {
                     $computedProg = (int)round(($courseCompletedLessons / $courseTotalLessons) * 100);
+                } elseif ($cmsItem) {
+                    $computedProg = (int)($enrollMap[$c]['progress_pct'] ?? 0);
                 } else {
                     $computedProg = (int)($enrollMap[$c]['progress_pct'] ?? $meta['progress']);
                 }
@@ -231,7 +241,7 @@ class CourseController
             $allTracks[] = [
                 'subject_id' => (int)$s['id'],
                 'code' => $c,
-                'name' => $s['name'] ?: $meta['name'],
+                'name' => $cmsItem ? $cmsItem['title'] : ($s['name'] ?: $meta['name']),
                 'subtitle' => $meta['subtitle'],
                 'progress' => $computedProg,
                 'display_progress' => $computedProg,
@@ -239,10 +249,12 @@ class CourseController
                 'icon' => $meta['icon'],
                 'price' => $meta['price'],
                 'is_enrolled' => $isCurEnrolled,
+                'is_cms' => (bool)$cmsItem,
                 'department_name' => $s['department_name'] ?? 'Computer Engineering',
                 'credits' => $s['credits'] ?? 3,
-                'instructor_name' => $s['instructor_name'] ?? 'Prof. Robert Miller',
+                'instructor_name' => $cmsItem['instructor_name'] ?? ($s['instructor_name'] ?? 'Prof. Robert Miller'),
                 'modules' => $modules,
+                'assignments' => $cmsItem['assignments'] ?? [],
             ];
         }
 
@@ -386,9 +398,14 @@ class CourseController
             'st' => $status,
         ]);
 
-        // Recalculate course progress from all lessons in this track
-        $allMods = $this->getAllTrackModules();
-        $trackMods = $allMods[$courseCode] ?? $allMods['CYB302'];
+        // Recalculate course progress from all lessons in this track (CMS DB or fallback)
+        $cmsCurricula = ContentCatalog::getCurriculaByCode();
+        if (isset($cmsCurricula[$courseCode])) {
+            $trackMods = $this->buildCmsModules($cmsCurricula[$courseCode]);
+        } else {
+            $allMods = $this->getAllTrackModules();
+            $trackMods = $allMods[$courseCode] ?? $allMods['CYB302'];
+        }
 
         $lpStmt = $db->prepare("SELECT lesson_code, status FROM student_lesson_progress WHERE student_id = :sid AND subject_code = :cc");
         $lpStmt->execute(['sid' => $studentId, 'cc' => $courseCode]);
@@ -436,6 +453,66 @@ class CourseController
             'lesson_status' => $status,
             'course_progress' => $newPct,
         ]);
+    }
+
+    /**
+     * Convert `groott_o1_content` modules & lessons into the Curriculum UI module structure.
+     */
+    private function buildCmsModules(array $cmsCurriculum): array
+    {
+        $modules = [];
+        $assigns = $cmsCurriculum['assignments'] ?? [];
+        $totalLessonsOverall = 0;
+
+        foreach (($cmsCurriculum['modules'] ?? []) as $idx => $m) {
+            $modNum = (int)($m['display_order'] ?: ($idx + 1));
+            $imgNum = (($modNum - 1) % 4) + 1;
+            $modLessons = [];
+
+            foreach (($m['lessons'] ?? []) as $lIdx => $l) {
+                $totalLessonsOverall++;
+                $shortCode = $l['id'];
+                if (preg_match('/w(\d+)-d(\d+)/i', (string)$l['id'], $matches)) {
+                    $shortCode = 'W' . ltrim($matches[1], '0') . '·D' . $matches[2];
+                } else {
+                    $shortCode = $modNum . '.' . ($lIdx + 1);
+                }
+
+                $modLessons[] = [
+                    'code' => (string)$l['id'],
+                    'display_code' => $shortCode,
+                    'title' => (string)$l['title'],
+                    'status' => 'not_started',
+                    'duration' => (string)($l['duration'] ?: '2 hours'),
+                    'notes_file' => $l['notes_file'] ?? '',
+                    'summary' => (string)($m['description'] ?: 'Structured lecture session from ' . $m['title'] . '.'),
+                    'key_points' => array_filter([
+                        $m['subtitle'] ? 'Schedule: ' . $m['subtitle'] : '',
+                        !empty($cmsCurriculum['batch_timing']) ? 'Format: ' . $cmsCurriculum['batch_timing'] : '',
+                        !empty($l['notes_file']) ? 'Attached study notes: ' . $l['notes_file'] : 'Complete the session reading and hands-on lab check.',
+                    ]),
+                    'commands' => '',
+                    'lab_instructions' => !empty($assigns[$idx]['instructions'])
+                        ? $assigns[$idx]['title'] . ': ' . $assigns[$idx]['instructions']
+                        : 'Complete the practical exercises covered in this lecture.',
+                ];
+            }
+
+            $modules[] = [
+                'id' => $m['id'],
+                'number' => $modNum,
+                'title' => (string)$m['title'],
+                'subtitle' => (string)($m['subtitle'] ?? ''),
+                'description' => (string)($m['description'] ?? ''),
+                'progress' => 0,
+                'image' => '/assets/img/curriculum-mod' . $imgNum . '.png',
+                'action_label' => 'Start Module',
+                'assignment' => $assigns[$idx] ?? null,
+                'lessons' => $modLessons,
+            ];
+        }
+
+        return $modules;
     }
 
     /**
