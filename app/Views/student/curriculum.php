@@ -577,41 +577,29 @@ function render2x2ModulesGrid(course) {
         }
 
         // Circular Donut Ring Calculation (radius 17, circumference 106.8)
-        const circumference = 106.8;
-        const dashoffset = circumference * (1 - (modProg / 100));
-
         // Build Card HTML
         const card = document.createElement('div');
         card.className = 'module-2x2-card';
 
-        // Header: Title + Circular Ring
+        // Header: Module Title only (ring chart moved into card body)
         let headerHtml = `
             <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;">
                 <h3 style="font-size: 1.05rem; font-weight: 700; color: #183324; margin: 0; line-height: 1.3;">
                     ${escapeHtml(modTitle)}
                 </h3>
-                <div style="position: relative; width: 44px; height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
-                    <svg width="44" height="44" viewBox="0 0 44 44" style="transform: rotate(-90deg);">
-                        <circle cx="22" cy="22" r="17" stroke="#e2ece4" stroke-width="3.5" fill="none" />
-                        <circle cx="22" cy="22" r="17" stroke="#1c4b32" stroke-width="3.5" stroke-linecap="round" fill="none"
-                                stroke-dasharray="106.8" stroke-dashoffset="${dashoffset.toFixed(1)}" />
-                    </svg>
-                    <span style="position: absolute; font-size: 0.72rem; font-weight: 800; color: #183324;">
-                        ${modProg}%
-                    </span>
-                </div>
             </div>
         `;
 
-        // Body: Left Illustration Image + Middle Pie Details + Right SVG Pie Chart
+        // Body: Left Illustration Image + Middle Pie Details + Right Ring Pie Chart
         const totalLessons = lessons.length;
         const completedLessons = lessons.filter(l => l.status === 'completed').length;
         const notCompletedLessons = Math.max(0, totalLessons - completedLessons);
-        const completedRatio = totalLessons > 0 ? (completedLessons / totalLessons) : 0;
+        const pctDisplay = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : modProg;
 
-        // Solid SVG Pie Chart math (radius 23, stroke-width 46 -> fills radius 0..46 cleanly)
-        const pieCircumference = 2 * Math.PI * 23; // 144.513
-        const completedSlice = completedRatio * pieCircumference;
+        // Ring Pie Chart math (radius 39, stroke-width 11)
+        const ringRadius = 39;
+        const ringCircumference = 2 * Math.PI * ringRadius; // 245.044
+        const ringDashoffset = ringCircumference * (1 - (pctDisplay / 100));
 
         let bodyHtml = `
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 14px 0;">
@@ -642,20 +630,20 @@ function render2x2ModulesGrid(course) {
                     </div>
                 </div>
 
-                <!-- Right: Pie Chart -->
-                <div style="width: 104px; height: 104px; min-width: 104px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
-                     title="${completedLessons} of ${totalLessons} lessons completed (${modProg}%)">
-                    <svg width="104" height="104" viewBox="0 0 100 100">
-                        <!-- Not Completed Pie Base -->
-                        <circle cx="50" cy="50" r="46" fill="#e2ece4" stroke="#d0dfd4" stroke-width="1.5" />
-                        <!-- Completed Pie Slice -->
-                        ${completedLessons > 0 ? `
-                        <circle cx="50" cy="50" r="23" fill="transparent"
-                                stroke="#2d6a4f" stroke-width="46"
-                                stroke-dasharray="${completedSlice.toFixed(2)} ${pieCircumference.toFixed(2)}"
-                                transform="rotate(-90 50 50)" />` : ''}
-                        <circle cx="50" cy="50" r="46" fill="none" stroke="#d0dfd4" stroke-width="1.2" />
+                <!-- Right: Ring Pie Chart with Completion Percentage -->
+                <div style="position: relative; width: 104px; height: 104px; min-width: 104px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
+                     title="${completedLessons} of ${totalLessons} lessons completed (${pctDisplay}%)">
+                    <svg width="104" height="104" viewBox="0 0 100 100" style="transform: rotate(-90deg);">
+                        <circle cx="50" cy="50" r="${ringRadius}" stroke="#e2ece4" stroke-width="11" fill="none" />
+                        <circle cx="50" cy="50" r="${ringRadius}" stroke="#2d6a4f" stroke-width="11" stroke-linecap="round" fill="none"
+                                stroke-dasharray="${ringCircumference.toFixed(2)}"
+                                stroke-dashoffset="${ringDashoffset.toFixed(2)}"
+                                style="transition: stroke-dashoffset 0.5s ease;" />
                     </svg>
+                    <div style="position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1;">
+                        <span style="font-size: 1.15rem; font-weight: 800; color: #183324; font-variant-numeric: tabular-nums;">${pctDisplay}%</span>
+                        <span style="font-size: 0.62rem; font-weight: 700; color: #627467; text-transform: uppercase; letter-spacing: 0.4px; margin-top: 3px;">Done</span>
+                    </div>
                 </div>
             </div>
         `;
