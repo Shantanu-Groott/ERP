@@ -603,66 +603,59 @@ function render2x2ModulesGrid(course) {
             </div>
         `;
 
-        // Body: Left Illustration Box (135x135) + Right Lessons Checklist (show up to 4 preview rows so 40+ lesson modules stay balanced)
-        let lessonsHtml = '';
-        const previewLessons = lessons.slice(0, 4);
-        previewLessons.forEach(l => {
-            const isCompleted = (l.status === 'completed');
-            const isInProgress = (l.status === 'in_progress');
-            const codeBadge = l.display_code || l.code;
+        // Body: Left Illustration Image + Middle Pie Details + Right SVG Pie Chart
+        const totalLessons = lessons.length;
+        const completedLessons = lessons.filter(l => l.status === 'completed').length;
+        const notCompletedLessons = Math.max(0, totalLessons - completedLessons);
+        const completedRatio = totalLessons > 0 ? (completedLessons / totalLessons) : 0;
 
-            // Left icon
-            let iconHtml = '';
-            if (isCompleted) {
-                iconHtml = `<span style="width: 17px; height: 17px; min-width: 17px; border-radius: 50%; background: #2d6a4f; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 0.62rem; font-weight: 800;">✓</span>`;
-            } else if (isInProgress) {
-                iconHtml = `<span style="width: 17px; height: 17px; min-width: 17px; border-radius: 50%; border: 2px dashed #2d6a4f; display: flex; align-items: center; justify-content: center;"></span>`;
-            } else {
-                iconHtml = `<span style="width: 17px; height: 17px; min-width: 17px; border-radius: 50%; border: 1.5px solid #b8ccbc; display: flex; align-items: center; justify-content: center;"></span>`;
-            }
+        // Solid SVG Pie Chart math (radius 23, stroke-width 46 -> fills radius 0..46 cleanly)
+        const pieCircumference = 2 * Math.PI * 23; // 144.513
+        const completedSlice = completedRatio * pieCircumference;
 
-            // Right status
-            let rightStatusHtml = '';
-            if (isCompleted) {
-                rightStatusHtml = `<span style="color: #617b68; font-size: 0.8rem; font-weight: 600;">✓</span>`;
-            } else if (isInProgress) {
-                rightStatusHtml = `<span style="color: #2d6a4f; font-size: 0.74rem; font-weight: 700;">In Progress</span>`;
-            } else {
-                rightStatusHtml = `<span style="color: #829687; font-size: 0.74rem; font-weight: 500;">Not Started</span>`;
-            }
-
-            const lessonUrl = `/student/curriculum/module?course=${encodeURIComponent(course.code)}&module=${encodeURIComponent(modNum)}&lesson=${encodeURIComponent(l.code)}`;
-            lessonsHtml += `
-                <a href="${lessonUrl}" target="_blank" rel="noopener noreferrer" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; text-decoration: none; color: inherit; padding: 2px 0; border-radius: 6px; transition: opacity 0.15s;" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'">
-                    <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
-                        ${iconHtml}
-                        <span style="font-size: 0.82rem; font-weight: 500; color: #223c2a; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                            ${escapeHtml(codeBadge)} ${escapeHtml(l.title)}
-                        </span>
-                    </div>
-                    <div style="flex-shrink: 0;">
-                        ${rightStatusHtml}
-                    </div>
-                </a>
-            `;
-        });
-
-        if (lessons.length > 4) {
-            lessonsHtml += `
-                <div style="font-size: 0.75rem; font-weight: 700; color: #2d6a4f; margin-top: 2px;">
-                    +${lessons.length - 4} more sessions (${lessons.length} total in module)
-                </div>
-            `;
-        }
-
-        // Enlarged icon container (135px x 135px) with object-fit: cover; object-position: center;
         let bodyHtml = `
-            <div style="display: flex; align-items: center; gap: 20px; margin: 12px 0;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 14px 0;">
+                <!-- Left: Existing Module Image (Unchanged) -->
                 <div style="width: 135px; height: 135px; min-width: 135px; border-radius: 18px; background: #f2f7f3; overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 2px 6px rgba(0,0,0,0.03);">
                     <img src="${modImage}" alt="${escapeHtml(modTitle)}" style="width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; border-radius: 18px;">
                 </div>
-                <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px;">
-                    ${lessonsHtml}
+
+                <!-- Middle: Pie Chart Details (Total, Completed, Not Completed) -->
+                <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px; padding: 4px 2px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.84rem; padding-bottom: 6px; border-bottom: 1px solid #edf2ed;">
+                        <span style="color: #5a7061; font-weight: 600;">Total Lessons</span>
+                        <strong style="color: #183324; font-weight: 800; font-variant-numeric: tabular-nums;">${totalLessons}</strong>
+                    </div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.82rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 7px; color: #2d6a4f; font-weight: 600;">
+                            <span style="width: 9px; height: 9px; border-radius: 50%; background: #2d6a4f; flex-shrink: 0;"></span>
+                            <span>Completed</span>
+                        </span>
+                        <strong style="color: #1c4b32; font-weight: 800; font-variant-numeric: tabular-nums;">${completedLessons}</strong>
+                    </div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.82rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 7px; color: #627467; font-weight: 600;">
+                            <span style="width: 9px; height: 9px; border-radius: 50%; background: #d5e3d8; flex-shrink: 0;"></span>
+                            <span>Not Completed</span>
+                        </span>
+                        <strong style="color: #5a7061; font-weight: 800; font-variant-numeric: tabular-nums;">${notCompletedLessons}</strong>
+                    </div>
+                </div>
+
+                <!-- Right: Pie Chart -->
+                <div style="width: 104px; height: 104px; min-width: 104px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
+                     title="${completedLessons} of ${totalLessons} lessons completed (${modProg}%)">
+                    <svg width="104" height="104" viewBox="0 0 100 100">
+                        <!-- Not Completed Pie Base -->
+                        <circle cx="50" cy="50" r="46" fill="#e2ece4" stroke="#d0dfd4" stroke-width="1.5" />
+                        <!-- Completed Pie Slice -->
+                        ${completedLessons > 0 ? `
+                        <circle cx="50" cy="50" r="23" fill="transparent"
+                                stroke="#2d6a4f" stroke-width="46"
+                                stroke-dasharray="${completedSlice.toFixed(2)} ${pieCircumference.toFixed(2)}"
+                                transform="rotate(-90 50 50)" />` : ''}
+                        <circle cx="50" cy="50" r="46" fill="none" stroke="#d0dfd4" stroke-width="1.2" />
+                    </svg>
                 </div>
             </div>
         `;
