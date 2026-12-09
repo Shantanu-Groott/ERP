@@ -27,10 +27,103 @@ class CourseController
         }
         $studentId = (int)($student['id'] ?? 1);
 
-        $db = Database::getConnection();
-        $subjects = [];
+        $data = $this->loadTracksForStudent($studentId);
+        $subjects = $data['subjects'];
+        $allTracks = $data['allTracks'];
+        $enrolledCourses = $data['enrolledCourses'];
 
-        // Pull published CMS curricula from groott_o1_content and sync into subjects cleanly
+        // Active Course - default to CYB-401 (if present) or CYB302 or requested course
+        $defaultTrack = isset($data['tracksByCode']['CYB-401']) ? 'CYB-401' : 'CYB302';
+        $track = strtoupper(trim((string)$request->input('course', $request->input('track', $defaultTrack))));
+        $activeCode = isset($data['tracksByCode'][$track]) ? $track : $defaultTrack;
+        if (!isset($data['tracksByCode'][$activeCode]) && !empty($allTracks)) {
+            $activeCode = $allTracks[0]['code'];
+        }
+
+        $hasParam = ($request->input('course') !== null && trim((string)$request->input('course')) !== '')
+                 || ($request->input('track') !== null && trim((string)$request->input('track')) !== '');
+        $initialView = $hasParam ? 'modules' : 'courses';
+
+        View::render('student.curriculum', [
+            'title' => 'Curriculum',
+            'headerTitle' => 'Curriculum',
+            'headerSubtitle' => 'Explore your learning path and course progress',
+            'backUrl' => '/student/dashboard',
+            'headerIcon' => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2d6a4f" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
+            'searchPlaceholder' => 'Search modules...',
+            'student' => $student,
+            'subjects' => $subjects,
+            'allTracks' => $allTracks,
+            'enrolledCourses' => $enrolledCourses,
+            'selectedTrack' => $activeCode,
+            'initialView' => $initialView,
+            'overallProgress' => $data['overallProgress'],
+            'enrolledCoursesCount' => $data['enrolledCount'],
+            'completedLabsCount' => $data['completedLessonsTotal'],
+            'pendingLabsCount' => $data['pendingLessonsTotal'],
+        ], 'student');
+    }
+
+    /**
+     * Dedicated full-page Module Workspace opened in a new browser tab.
+     */
+    public function module(Request $request, Response $response): void
+    {
+        $userId = (int)Session::get('user_id');
+        $student = Student::findByUserId($userId);
+        if (!$student) {
+            $student = Student::findById(1);
+        }
+        $studentId = (int)($student['id'] ?? 1);
+
+        $data = $this->loadTracksForStudent($studentId);
+        $courseCode = strtoupper(trim((string)$request->input('course', $request->input('track', 'CYB-401'))));
+        $moduleNum = (int)$request->input('module', 1);
+        $lessonCode = trim((string)$request->input('lesson', ''));
+
+        $course = $data['tracksByCode'][$courseCode] ?? ($data['allTracks'][0] ?? null);
+        if (!$course) {
+            $response->redirect('/student/curriculum');
+            return;
+        }
+
+        // Redirect back if student is not enrolled in this course
+        if (empty($course['is_enrolled'])) {
+            $response->redirect('/student/curriculum?course=' . urlencode($course['code']));
+            return;
+        }
+
+        $modules = $course['modules'] ?? [];
+        $activeModule = $modules[0] ?? null;
+        foreach ($modules as $m) {
+            if ((int)($m['number'] ?? 0) === $moduleNum) {
+                $activeModule = $m;
+                break;
+            }
+        }
+
+        if (!$activeModule) {
+            $response->redirect('/student/curriculum?course=' . urlencode($course['code']));
+            return;
+        }
+
+        View::render('student.module_workspace', [
+            'title' => ($activeModule['title'] ?? 'Module') . ' - ' . ($course['name'] ?? 'Curriculum'),
+            'student' => $student,
+            'course' => $course,
+            'modules' => $modules,
+            'activeModule' => $activeModule,
+            'initialLessonCode' => $lessonCode,
+        ], null);
+    }
+
+    /**
+     * Load all tracks, modules, lessons, and DB-backed enrollment/lesson progress for a student.
+     */
+    private function loadTracksForStudent(int $studentId): array
+    {
+        $db = Database::getConnection();
+
         $cmsCurricula = ContentCatalog::getCurriculaByCode();
         ContentCatalog::syncCurriculaToSubjects($db, $cmsCurricula, $studentId);
 
@@ -42,7 +135,6 @@ class CourseController
         ");
         $subjects = $stmt->fetchAll();
 
-        // Order tracks: Featured CMS tracks first (e.g. CYB-401), then CYB301-304, then CS301-304
         $priority = [
             'CYB-401' => 0,
             'CYB301' => 1,
@@ -58,7 +150,6 @@ class CourseController
             return ($priority[$a['code']] ?? 99) <=> ($priority[$b['code']] ?? 99);
         });
 
-        // Retrieve student's enrolled courses from database (student_enrollments)
         $enrollStmt = $db->prepare("
             SELECT se.*, s.code as subject_code
             FROM student_enrollments se
@@ -72,7 +163,6 @@ class CourseController
         }
         $enrolledCourses = array_keys($enrollMap);
 
-        // Retrieve student's lesson progress overrides from database (student_lesson_progress)
         $lessonStmt = $db->prepare("
             SELECT subject_code, lesson_code, status
             FROM student_lesson_progress
@@ -84,31 +174,6 @@ class CourseController
             $lessonProgressMap[$lp['subject_code']][$lp['lesson_code']] = $lp['status'];
         }
 
-        // Active Course - default to CYB302 or requested course
-        $track = strtoupper(trim((string)$request->input('course', $request->input('track', 'CYB302'))));
-        
-        $activeSubject = null;
-        foreach ($subjects as $s) {
-            if ($s['code'] === $track) {
-                $activeSubject = $s;
-                break;
-            }
-        }
-        if (!$activeSubject) {
-            foreach ($subjects as $s) {
-                if ($s['code'] === 'CYB302') {
-                    $activeSubject = $s;
-                    break;
-                }
-            }
-            if (!$activeSubject && !empty($subjects)) {
-                $activeSubject = $subjects[0];
-            }
-        }
-
-        $activeCode = $activeSubject['code'] ?? 'CYB302';
-
-        // Track metadata defaults (fallback progress if no lesson progress records saved yet)
         $tracksMeta = [
             'CYB301' => [
                 'name' => 'Network Defense Essentials',
@@ -171,6 +236,7 @@ class CourseController
         $trackModules = $this->getAllTrackModules();
 
         $allTracks = [];
+        $tracksByCode = [];
         $enrolledProgressSum = 0;
         $completedLessonsTotal = 0;
         $pendingLessonsTotal = 0;
@@ -238,11 +304,12 @@ class CourseController
                 $courseStatus = 'not_enrolled';
             }
 
-            $allTracks[] = [
+            $trackItem = [
                 'subject_id' => (int)$s['id'],
                 'code' => $c,
                 'name' => $cmsItem ? $cmsItem['title'] : ($s['name'] ?: $meta['name']),
                 'subtitle' => $meta['subtitle'],
+                'description' => $cmsItem['description'] ?? $meta['subtitle'],
                 'progress' => $computedProg,
                 'display_progress' => $computedProg,
                 'status' => $courseStatus,
@@ -253,36 +320,27 @@ class CourseController
                 'department_name' => $s['department_name'] ?? 'Computer Engineering',
                 'credits' => $s['credits'] ?? 3,
                 'instructor_name' => $cmsItem['instructor_name'] ?? ($s['instructor_name'] ?? 'Prof. Robert Miller'),
+                'instructor_title' => $cmsItem['instructor_title'] ?? ($s['instructor_title'] ?? 'Lead Mentor'),
                 'modules' => $modules,
                 'assignments' => $cmsItem['assignments'] ?? [],
             ];
+            $allTracks[] = $trackItem;
+            $tracksByCode[$c] = $trackItem;
         }
 
         $enrolledCount = count($enrolledCourses);
         $overallProgress = $enrolledCount > 0 ? (int)round($enrolledProgressSum / $enrolledCount) : 0;
 
-        $hasParam = ($request->input('course') !== null && trim((string)$request->input('course')) !== '')
-                 || ($request->input('track') !== null && trim((string)$request->input('track')) !== '');
-        $initialView = $hasParam ? 'modules' : 'courses';
-
-        View::render('student.curriculum', [
-            'title' => 'Curriculum',
-            'headerTitle' => 'Curriculum',
-            'headerSubtitle' => 'Explore your learning path and course progress',
-            'backUrl' => '/student/dashboard',
-            'headerIcon' => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2d6a4f" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
-            'searchPlaceholder' => 'Search modules...',
-            'student' => $student,
+        return [
             'subjects' => $subjects,
             'allTracks' => $allTracks,
+            'tracksByCode' => $tracksByCode,
             'enrolledCourses' => $enrolledCourses,
-            'selectedTrack' => $activeCode,
-            'initialView' => $initialView,
+            'enrolledCount' => $enrolledCount,
             'overallProgress' => $overallProgress,
-            'enrolledCoursesCount' => $enrolledCount,
-            'completedLabsCount' => $completedLessonsTotal,
-            'pendingLabsCount' => $pendingLessonsTotal,
-        ], 'student');
+            'completedLessonsTotal' => $completedLessonsTotal,
+            'pendingLessonsTotal' => $pendingLessonsTotal,
+        ];
     }
 
     /**

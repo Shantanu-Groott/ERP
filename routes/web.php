@@ -57,6 +57,10 @@ $router->get('/student/curriculum', [StudentCourse::class, 'index'], [
     AuthMiddleware::class
 ]);
 
+$router->get('/student/curriculum/module', [StudentCourse::class, 'module'], [
+    AuthMiddleware::class
+]);
+
 $router->get('/student/courses', [StudentCourse::class, 'index'], [
     AuthMiddleware::class
 ]);

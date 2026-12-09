@@ -631,8 +631,9 @@ function render2x2ModulesGrid(course) {
                 rightStatusHtml = `<span style="color: #829687; font-size: 0.74rem; font-weight: 500;">Not Started</span>`;
             }
 
+            const lessonUrl = `/student/curriculum/module?course=${encodeURIComponent(course.code)}&module=${encodeURIComponent(modNum)}&lesson=${encodeURIComponent(l.code)}`;
             lessonsHtml += `
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                <a href="${lessonUrl}" target="_blank" rel="noopener noreferrer" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; text-decoration: none; color: inherit; padding: 2px 0; border-radius: 6px; transition: opacity 0.15s;" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'">
                     <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
                         ${iconHtml}
                         <span style="font-size: 0.82rem; font-weight: 500; color: #223c2a; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
@@ -642,7 +643,7 @@ function render2x2ModulesGrid(course) {
                     <div style="flex-shrink: 0;">
                         ${rightStatusHtml}
                     </div>
-                </div>
+                </a>
             `;
         });
 
@@ -666,13 +667,15 @@ function render2x2ModulesGrid(course) {
             </div>
         `;
 
-        // Footer: Dark Green Pill Button matching mockup
+        // Footer: Dark Green Pill Link opening dedicated Module Workspace in a new browser tab
+        const moduleUrl = `/student/curriculum/module?course=${encodeURIComponent(course.code)}&module=${encodeURIComponent(modNum)}`;
         let footerHtml = `
             <div style="display: flex; justify-content: flex-end; align-items: center; margin-top: auto; padding-top: 4px;">
-                <button type="button" class="module-btn-action" onclick="openLearningModal('${course.code}', ${modNum})"
-                        style="background: #1c4b32; color: #ffffff; border: none; border-radius: 999px; padding: 8px 26px; font-weight: 600; font-size: 0.84rem; cursor: pointer; transition: all 0.15s ease; font-family: inherit;">
-                    ${escapeHtml(btnText)}
-                </button>
+                <a href="${moduleUrl}" target="_blank" rel="noopener noreferrer" class="module-btn-action"
+                   style="background: #1c4b32; color: #ffffff; border: none; border-radius: 999px; padding: 8px 26px; font-weight: 600; font-size: 0.84rem; cursor: pointer; transition: all 0.15s ease; font-family: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+                    <span>${escapeHtml(btnText)}</span>
+                    <span style="font-size: 0.85rem;">↗</span>
+                </a>
             </div>
         `;
 
